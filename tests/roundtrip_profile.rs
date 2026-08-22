@@ -276,4 +276,61 @@ fn roundtrip_profile() {
     eprintln!(
         "OK: {qp_frames} QPEL frames round-tripped across {qp_cases} cases; qpel rust vectors written"
     );
+
+    // Tag-8 chroma-AQ vectors: quarter-pel + one packed 2-level map per
+    // chroma plane (plain luma and combined with luma AQ). codec.js must
+    // decode these bit-exactly too (see check_profile_chroma_vectors.js).
+    let mut ca_out: Vec<u8> = Vec::new();
+    let mut ca_cases = 0usize;
+    let mut ca_frames = 0usize;
+    for (w, h, n, qf, levels) in [
+        (48usize, 32usize, 50u32, 70u8, 0u8),
+        (64, 48, 30, 50, 2),
+        (32, 16, 15, 90, 4),
+    ] {
+        let mut enc = ProfileEncoder::new(w, h, qf);
+        enc.qpel = true;
+        enc.caq = true;
+        enc.aq_levels = levels;
+        enc.scene_cut_mad = 20.0; // force at least one keyframe mid-stream
+        let mut dec = ProfileDecoder::new();
+
+        ca_out.extend_from_slice(b"PRFV");
+        ca_out.push(1);
+        ca_out.extend_from_slice(&(w as u16).to_be_bytes());
+        ca_out.extend_from_slice(&(h as u16).to_be_bytes());
+        ca_out.extend_from_slice(&n.to_be_bytes());
+
+        for i in 0..n {
+            let f = if i == n / 2 {
+                synth_bgr(w, h, i + 999, 4242)
+            } else {
+                synth_bgr(w, h, i, 777)
+            };
+            let (msg, shown) = enc.encode(&f);
+            assert_eq!(msg[4], 8, "caq encoder must emit tag 8 ({w}x{h} frame {i})");
+            let (idx, out_frame) = dec
+                .decode(&msg)
+                .unwrap_or_else(|e| panic!("CAQ {w}x{h} frame {i}: {e}"));
+            assert_eq!(idx, i);
+            assert_eq!(
+                out_frame, shown,
+                "CAQ decoder != encoder shown ({w}x{h} frame {i})"
+            );
+
+            ca_out.extend_from_slice(&i.to_be_bytes());
+            ca_out.extend_from_slice(&(msg.len() as u32).to_be_bytes());
+            ca_out.extend_from_slice(&msg);
+            ca_out.extend_from_slice(&(shown.len() as u32).to_be_bytes());
+            ca_out.extend_from_slice(&shown);
+            ca_frames += 1;
+        }
+        ca_cases += 1;
+    }
+    let mut caf =
+        std::fs::File::create("experiments/vectors_profile_caq_rust.bin").expect("create file");
+    caf.write_all(&ca_out).expect("write caq vectors");
+    eprintln!(
+        "OK: {ca_frames} CAQ frames round-tripped across {ca_cases} cases; caq rust vectors written"
+    );
 }

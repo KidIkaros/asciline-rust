@@ -41,12 +41,15 @@ ffmpeg -y -v error \
 # byte-stable regardless of the compiler's newer defaults (r=7, aq=2 and
 # quarter-pel emit different — tag-5/6/7 — bytes).
 "$BIN" "$TMP/clip.mkv" --cols 240 --profile --qf 70 --no-quality --r-search 3 --aq 0 --no-hpel --out "$TMP/prof" >/dev/null
+# tag-8 chroma-AQ profile: seeds for the per-chroma-plane map parse paths
+# (deterministic like the rest — FFV1 source + pinned flags).
+"$BIN" "$TMP/clip.mkv" --cols 240 --profile --qf 70 --no-quality --r-search 3 --aq 2 --caq 2 --out "$TMP/caq" >/dev/null
 # adaptive, cell=4 (text mode, 16 M colours)
 "$BIN" "$TMP/clip.mkv" --cols 40 --mode 6 --tolerance 8 --no-quality --out "$TMP/adapt4" >/dev/null
 # adaptive, cell=3 (pixel mode)
 "$BIN" "$TMP/clip.mkv" --cols 40 --pixel --tolerance 8 --no-quality --out "$TMP/adapt3" >/dev/null
 
-python3 - "$TMP/prof.ascf" "$TMP/adapt4.ascf" "$TMP/adapt3.ascf" <<'EOF'
+python3 - "$TMP/prof.ascf" "$TMP/adapt4.ascf" "$TMP/adapt3.ascf" "$TMP/caq.ascf" <<'EOF'
 import os, shutil, sys
 
 corpus = "fuzz/corpus"
@@ -69,11 +72,12 @@ def records(path):
     return data, is_v2, recs
 
 files = [
-    ("fuzz_profile_decode", sys.argv[1], 4),
-    ("fuzz_adaptive_decode", sys.argv[2], None),  # cell=4 seeds
-    ("fuzz_adaptive_decode", sys.argv[3], None),  # cell=3 seeds
+    ("fuzz_profile_decode", sys.argv[1], 4, ""),
+    ("fuzz_profile_decode", sys.argv[4], 8, "caq_"),
+    ("fuzz_adaptive_decode", sys.argv[2], None, ""),  # cell=4 seeds
+    ("fuzz_adaptive_decode", sys.argv[3], None, ""),  # cell=3 seeds
 ]
-for target, path, want_tag in files:
+for target, path, want_tag, prefix in files:
     data, is_v2, recs = records(path)
     hdr = data[: 18 if is_v2 else 14]
     open(os.path.join(corpus, "fuzz_parse_ascf", os.path.basename(path) + ".hdr.bin"), "wb").write(hdr)
@@ -83,7 +87,7 @@ for target, path, want_tag in files:
             if 0 <= tag <= 3:
                 open(os.path.join(corpus, target, f"{os.path.basename(path)}.{i:04d}.bin"), "wb").write(r)
         elif tag == want_tag:
-            open(os.path.join(corpus, target, f"{i:04d}.bin"), "wb").write(r)
+            open(os.path.join(corpus, target, f"{prefix}{i:04d}.bin"), "wb").write(r)
     # stream seeds: header + records, capped at ~4 KB (libFuzzer default max_len)
     buf = bytearray(hdr)
     for r in recs:

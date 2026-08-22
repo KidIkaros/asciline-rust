@@ -83,13 +83,26 @@ async function main() {
 
   // ── profile decoder ──
 
-  await check('profile: unknown tag 8 rejected before parsing', async () => {
+  await check('profile: unknown tag 9 rejected before parsing', async () => {
     const dec = codec.makeProfileDecoder();
     await expectThrow(
       '  -> rejection',
-      dec.decode(msg(0, codec.TAG_PROFILE_QPEL + 1, 'junk')),
+      dec.decode(msg(0, codec.TAG_PROFILE_CAQ + 1, 'junk')),
       /Unsupported ASCILINE profile codec tag/
     );
+  });
+
+  await check('profile: tag 8 passes the whitelist guard', async () => {
+    // Deep decode needs a real chroma payload — here we only pin the
+    // forward-compat contract: tag 8 must NOT hit the unsupported-tag bail.
+    const dec = codec.makeProfileDecoder();
+    let threwUnsupported = false;
+    try {
+      await dec.decode(msg(0, codec.TAG_PROFILE_CAQ, Buffer.alloc(4)));
+    } catch (e) {
+      threwUnsupported = /Unsupported ASCILINE profile codec tag/.test(e.message);
+    }
+    if (threwUnsupported) throw new Error('tag 8 wrongly rejected by whitelist');
   });
 
   await check('profile: adaptive tags routed here are rejected', async () => {

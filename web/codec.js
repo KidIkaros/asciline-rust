@@ -12,6 +12,8 @@
  *   tag 3 RLE   : payload is zlib(runs: [uint16 count][cell bytes]...)
  *   tag 4 PROFILE: opt-in lossy DCT profile (pixel mode), see PROFILE.md
  *   tag 5 PROFILE_AQ: tag 4 + per-block adaptive quantization (luma AQ map)
+ *   tag 8 PROFILE_CAQ: tag 7 + per-chroma-plane 2-level AQ maps (U,V lead
+ *                      their payloads with own packed maps; --caq 2)
  *
  * Unknown tags are a loud error, never a silent fallback: both decoders
  * throw a nameable Error on tags they do not implement (forward-compat
@@ -25,7 +27,7 @@
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.AscilineCodec = api;
 })(typeof self !== 'undefined' ? self : this, function () {
-  const TAG_RAW = 0, TAG_ZLIB = 1, TAG_DELTA = 2, TAG_RLE_FULL = 3, TAG_PROFILE = 4, TAG_PROFILE_AQ = 5, TAG_PROFILE_HPEL = 6, TAG_PROFILE_QPEL = 7;
+  const TAG_RAW = 0, TAG_ZLIB = 1, TAG_DELTA = 2, TAG_RLE_FULL = 3, TAG_PROFILE = 4, TAG_PROFILE_AQ = 5, TAG_PROFILE_HPEL = 6, TAG_PROFILE_QPEL = 7, TAG_PROFILE_CAQ = 8;
 
   async function inflate(bytes) {
     // Direct DecompressionStream pump — avoids the Blob+Response wrapper
@@ -221,16 +223,16 @@
       // Forward-compat guard (mirrors the Rust decoder): refuse tags this
       // decoder does not implement before parsing anything. When a future
       // tag lands, bump the range floor here.
-      if (tag < TAG_PROFILE || tag > TAG_PROFILE_QPEL)
-        throw new Error('Unsupported ASCILINE profile codec tag: ' + tag + ' (supported: 4-7)');
+      if (tag < TAG_PROFILE || tag > TAG_PROFILE_CAQ)
+        throw new Error('Unsupported ASCILINE profile codec tag: ' + tag + ' (supported: 4-8)');
       const payload=await inflate(b.subarray(5)); const ft=payload[0];
       let off=1;
       if(ft===0){ // keyframe self-describes: [QF][cols u16][rows u16][aq_levels (tags 5/6)]
         const QF=payload[1]; const cols=(payload[2]<<8)|payload[3]; const rows=(payload[4]<<8)|payload[5];
         if(tag===TAG_PROFILE_AQ){ aqL=payload[6]; off=7; if(aqL!==2&&aqL!==4) throw new Error('profile AQ levels '+aqL+' out of bounds (2 or 4)'); }
-        else if(tag===TAG_PROFILE_HPEL||tag===TAG_PROFILE_QPEL){ aqL=payload[6]; off=7; if(aqL!==0&&aqL!==2&&aqL!==4) throw new Error('profile AQ levels '+aqL+' out of bounds (0, 2 or 4)'); } // tags 6/7 always carry the byte (0 = AQ off)
+        else if(tag===TAG_PROFILE_HPEL||tag===TAG_PROFILE_QPEL||tag===TAG_PROFILE_CAQ){ aqL=payload[6]; off=7; if(aqL!==0&&aqL!==2&&aqL!==4) throw new Error('profile AQ levels '+aqL+' out of bounds (0, 2 or 4)'); } // tags 6-8 always carry the byte (0 = luma AQ off); under tag 8 the CHROMA planes additionally carry their own 2-level maps
         else { aqL=0; off=6; }
-        mc = (tag===TAG_PROFILE_QPEL?2:(tag===TAG_PROFILE_HPEL?1:0)); // sub-pel motion (luma only)
+        mc = (tag===TAG_PROFILE_QPEL||tag===TAG_PROFILE_CAQ?2:(tag===TAG_PROFILE_HPEL?1:0)); // sub-pel motion (luma only)
         const q=_pqtables(QF); QL=q[0]; QC=q[1];
         if(planes===null||W!==cols||H!==rows){W=cols;H=rows;cW=W>>1;cH=H>>1;planes=alloc();spare=alloc();}
       }
@@ -238,7 +240,7 @@
       const out=spare;
       for(let i=0;i<3;i++) out[i].buf.set(planes[i].buf);
       for(let pi=0;pi<3;pi++){
-        const r=_pDecodePlane(payload,off,planes[pi],out[pi],ft,pi===0,pi===0?mc:0,pi===0?QL:QC,pi===0?aqL:0);
+        const r=_pDecodePlane(payload,off,planes[pi],out[pi],ft,pi===0,pi===0?mc:0,pi===0?QL:QC,pi===0?aqL:(tag===TAG_PROFILE_CAQ?2:0)); // chroma AQ under tag 8 only
         off=r.off;
       }
       spare=planes; planes=out;
@@ -330,5 +332,5 @@
     return { decode, reset() { prev = null; profileDec = null; } };
   }
 
-  return { makeDecoder, makeProfileDecoder, inflate, TAG_RAW, TAG_ZLIB, TAG_DELTA, TAG_RLE_FULL, TAG_PROFILE, TAG_PROFILE_AQ, TAG_PROFILE_HPEL, TAG_PROFILE_QPEL };
+  return { makeDecoder, makeProfileDecoder, inflate, TAG_RAW, TAG_ZLIB, TAG_DELTA, TAG_RLE_FULL, TAG_PROFILE, TAG_PROFILE_AQ, TAG_PROFILE_HPEL, TAG_PROFILE_QPEL, TAG_PROFILE_CAQ };
 });

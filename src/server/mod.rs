@@ -204,7 +204,17 @@ async fn run_stream(
             pixel = false; // extra security layer, same as the original
         }
 
-        let info = match probe_video(&entry.video, entry.is_webcam) {
+        // ffprobe runs on the blocking pool: a synchronous subprocess wait
+        // must never occupy one of the few async worker threads (8 clients
+        // advancing playlists at once would otherwise stall every pacing
+        // loop in the server). A panicking probe task degrades to an Err so
+        // the failure path below stays the single handler.
+        let probe_src = entry.video.clone();
+        let probe_result =
+            tokio::task::spawn_blocking(move || probe_video(&probe_src, entry.is_webcam))
+                .await
+                .unwrap_or_else(|join_err| Err(anyhow::anyhow!("probe task failed: {join_err}")));
+        let info = match probe_result {
             Ok(i) => {
                 had_success_this_lap = true;
                 i

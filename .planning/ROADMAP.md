@@ -44,6 +44,23 @@ refactors are provably safe.
 - [x] 02-02-PLAN.md — Player/bin-server/video pure-function tests (TEST-02)
 - [x] 02-03-PLAN.md — CI coverage job (TEST-03)
 
+## Phase 03: Refactor
+
+**Goal:** The two monoliths become directory modules with bounded file sizes
+and stable public APIs — proven byte-exact / behavior-identical by the
+differentials, pinning tests, and coverage guard from phases 01–02.
+
+**Requirements:**
+- `[REFACTOR-01]` `src/profile.rs` → `src/profile/{mod,aq,quant_dct,motion,encoder,decoder}.rs`;
+  public paths unchanged; all four node differential checkers bit-exact;
+  coverage ≥ 58%.
+- `[REFACTOR-02]` `src/server.rs` → `src/server/{mod,http,pipeline}.rs`;
+  `run_stream` untouched; consumers compile unmodified; e2e/load green.
+
+**Plans:**
+- [ ] 03-01-PLAN.md — profile split (REFACTOR-01)
+- [ ] 03-02-PLAN.md — server split (REFACTOR-02)
+
 ## Future phases (candidates, unplanned)
 - **Refactor** — split `profile.rs` (2491L) and `server.rs` (1284L) into
   submodules, provably safe behind the differentials.

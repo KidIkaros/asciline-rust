@@ -74,9 +74,9 @@ workers, and the test-infra port race is dead at the source.
 - `[HYG-04]` Retrying server-start helper kills the free_port TOCTOU flake.
 
 **Plans:**
-- [ ] 04-01-PLAN.md — spawn_blocking probe (HYG-03) · wave 1
-- [ ] 04-02-PLAN.md — test-infra port race (HYG-04) · wave 1
-- [ ] 04-03-PLAN.md — MSRV + tungstenite dedup (HYG-01/02) · wave 2
+- [x] 04-01-PLAN.md — spawn_blocking probe (HYG-03) · wave 1
+- [x] 04-02-PLAN.md — test-infra port race (HYG-04) · wave 1
+- [x] 04-03-PLAN.md — MSRV + tungstenite dedup (HYG-01/02) · wave 2
 
 ## Future phases (candidates, unplanned)
 - **Refactor** — split `profile.rs` (2491L) and `server.rs` (1284L) into

@@ -58,8 +58,8 @@ differentials, pinning tests, and coverage guard from phases 01–02.
   `run_stream` untouched; consumers compile unmodified; e2e/load green.
 
 **Plans:**
-- [ ] 03-01-PLAN.md — profile split (REFACTOR-01)
-- [ ] 03-02-PLAN.md — server split (REFACTOR-02)
+- [x] 03-01-PLAN.md — profile split (REFACTOR-01)
+- [x] 03-02-PLAN.md — server split (REFACTOR-02)
 
 ## Future phases (candidates, unplanned)
 - **Refactor** — split `profile.rs` (2491L) and `server.rs` (1284L) into

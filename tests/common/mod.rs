@@ -55,19 +55,6 @@ pub fn free_port() -> u16 {
         .port()
 }
 
-pub async fn wait_for_server(port: u16) {
-    for _ in 0..100 {
-        if tokio::net::TcpStream::connect(("127.0.0.1", port))
-            .await
-            .is_ok()
-        {
-            return;
-        }
-        tokio::time::sleep(Duration::from_millis(100)).await;
-    }
-    panic!("server did not come up on port {port}");
-}
-
 /// Minimal HTTP GET over a raw TCP socket (no extra deps).
 pub fn http_get(port: u16, path: &str) -> String {
     let mut sock = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
@@ -97,4 +84,45 @@ pub fn spawn_server(video: &str, port: u16, extra: &[&str]) -> tokio::process::C
         .stderr(Stdio::null())
         .spawn()
         .expect("spawn asciline-server")
+}
+
+/// Spawn the server on a free port, retrying on bind-collision death.
+/// Returns (port, child) once TCP readiness is reached. The free_port()
+/// probe-then-bind window is inherently racy (observed ~1/7 runs under
+/// load); an early child exit means we lost that race — try a new port.
+pub async fn start_server(video: &str, extra: &[&str]) -> (u16, tokio::process::Child) {
+    for attempt in 0..5 {
+        let port = free_port();
+        let mut child = spawn_server(video, port, extra);
+        if wait_ready(&mut child, port).await {
+            return (port, child);
+        }
+        let _ = child.kill().await;
+        let _ = child.wait().await;
+        eprintln!(
+            "port {port} lost the race (attempt {}), retrying",
+            attempt + 1
+        );
+    }
+    panic!("server failed to bind after 5 attempts");
+}
+
+/// True when the port accepts connections; false if the child died first
+/// (bind collision / bad args), so the caller retries instead of waiting
+/// out the full readiness timeout against a corpse.
+async fn wait_ready(child: &mut tokio::process::Child, port: u16) -> bool {
+    for _ in 0..100 {
+        if tokio::net::TcpStream::connect(("127.0.0.1", port))
+            .await
+            .is_ok()
+        {
+            return true;
+        }
+        if let Ok(Some(status)) = child.try_wait() {
+            eprintln!("server exited early: {status}");
+            return false;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    false
 }

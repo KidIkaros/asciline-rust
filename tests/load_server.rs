@@ -13,7 +13,7 @@ mod common;
 
 use std::time::Duration;
 
-use common::{free_port, http_get, make_test_video, spawn_server, wait_for_server};
+use common::{http_get, make_test_video, start_server};
 use futures_util::StreamExt;
 use tokio_tungstenite::connect_async;
 use tokio_tungstenite::tungstenite::Message;
@@ -59,14 +59,11 @@ async fn concurrent_clients_respect_the_cap() {
         eprintln!("ffmpeg not available — skipping load test");
         return;
     };
-    let port = free_port();
-    let mut child = spawn_server(
+    let (port, mut child) = start_server(
         video.to_str().unwrap(),
-        port,
         &["--cols", "40", "--max-clients", &MAX.to_string()],
-    );
-
-    wait_for_server(port).await;
+    )
+    .await;
     let url = format!("ws://127.0.0.1:{port}/ws?codec=adaptive");
 
     // ── all in-cap clients connect and stream ──

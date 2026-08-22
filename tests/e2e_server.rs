@@ -8,7 +8,7 @@ mod common;
 use std::time::Duration;
 
 use asciline::codec::CodecDecoder;
-use common::{free_port, http_get, make_test_video, spawn_server, wait_for_server};
+use common::{http_get, make_test_video, start_server};
 use futures_util::StreamExt;
 use tokio_tungstenite::connect_async;
 use tokio_tungstenite::tungstenite::Message;
@@ -19,11 +19,7 @@ async fn ws_stream_protocol() {
         eprintln!("ffmpeg not available — skipping e2e server test");
         return;
     };
-    let port = free_port();
-
-    let mut child = spawn_server(video.to_str().unwrap(), port, &["--cols", "80"]);
-
-    wait_for_server(port).await;
+    let (port, mut child) = start_server(video.to_str().unwrap(), &["--cols", "80"]).await;
 
     // ── HTTP: root page + static assets ──
     let root = http_get(port, "/");
@@ -100,13 +96,12 @@ async fn ws_stream_protocol() {
 /// close, and the slot is released (healthz back to 0 in use).
 #[tokio::test]
 async fn missing_video_loop_terminates() {
-    let port = free_port();
     let missing =
         std::env::temp_dir().join(format!("asciline_missing_{}_loop.mp4", std::process::id()));
     // Deliberately do NOT create the file.
 
-    let mut child = spawn_server(missing.to_str().unwrap(), port, &["--cols", "40", "--loop"]);
-    wait_for_server(port).await;
+    let (port, mut child) =
+        start_server(missing.to_str().unwrap(), &["--cols", "40", "--loop"]).await;
 
     let url = format!("ws://127.0.0.1:{port}/ws?codec=adaptive");
     let (mut ws, _) = connect_async(&url).await.expect("ws connect");
@@ -153,10 +148,8 @@ async fn hardening_guards() {
         eprintln!("ffmpeg not available — skipping hardening test");
         return;
     };
-    let port = free_port();
-    let mut child = spawn_server(
+    let (port, mut child) = start_server(
         video.to_str().unwrap(),
-        port,
         &[
             "--cols",
             "40",
@@ -167,9 +160,8 @@ async fn hardening_guards() {
             "--max-ffmpeg",
             "2",
         ],
-    );
-
-    wait_for_server(port).await;
+    )
+    .await;
 
     // /healthz: 200 + JSON with the client cap.
     let hz = http_get(port, "/healthz");

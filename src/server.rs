@@ -869,6 +869,11 @@ async fn run_stream(
 
     let queue = state.queue.clone();
     let mut queue_index = 0usize;
+    // Whether any queue entry opened successfully during the current lap. At
+    // the --loop wrap point: laps that played something keep looping (that is
+    // what --loop means), but a lap where EVERY entry failed to open would
+    // otherwise spin forever spawning ffprobe with zero delay — stop instead.
+    let mut had_success_this_lap = false;
     let latency_log = state.latency_log.clone();
 
     if queue.is_empty() {
@@ -889,16 +894,31 @@ async fn run_stream(
         }
 
         let info = match probe_video(&entry.video, entry.is_webcam) {
-            Ok(i) => i,
+            Ok(i) => {
+                had_success_this_lap = true;
+                i
+            }
             Err(e) => {
-                let _ = sink
+                // If the client is gone, stop immediately — continuing would
+                // spin the ffprobe loop with no one to serve (and, after
+                // disconnect, leak this connection's --max-clients permit).
+                if sink
                     .send(Message::Text(
                         format!("Error: could not open '{}': {}", entry.video, e).into(),
                     ))
-                    .await;
+                    .await
+                    .is_err()
+                {
+                    break;
+                }
                 queue_index += 1;
                 if queue_index >= queue.len() {
                     if state.loop_playback {
+                        if !had_success_this_lap {
+                            println!("[LOOP] all videos failed to open — stopping.");
+                            break;
+                        }
+                        had_success_this_lap = false; // fresh lap accounting
                         queue_index = 0;
                     } else {
                         break;

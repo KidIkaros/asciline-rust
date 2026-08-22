@@ -90,6 +90,61 @@ async fn ws_stream_protocol() {
     let _ = std::fs::remove_file(video);
 }
 
+/// Regression (audit bug #1): with `--loop` over unreadable media, the
+/// probe-error branch of `run_stream` used to spin forever — wrapping to queue
+/// index 0 with no sleep, spawning ffprobe as fast as possible, ignoring the
+/// send result after client disconnect, and leaking the connection's
+/// `--max-clients` semaphore permit forever.
+///
+/// Contract: the client receives exactly ONE error message, then a clean
+/// close, and the slot is released (healthz back to 0 in use).
+#[tokio::test]
+async fn missing_video_loop_terminates() {
+    let port = free_port();
+    let missing =
+        std::env::temp_dir().join(format!("asciline_missing_{}_loop.mp4", std::process::id()));
+    // Deliberately do NOT create the file.
+
+    let mut child = spawn_server(missing.to_str().unwrap(), port, &["--cols", "40", "--loop"]);
+    wait_for_server(port).await;
+
+    let url = format!("ws://127.0.0.1:{port}/ws?codec=adaptive");
+    let (mut ws, _) = connect_async(&url).await.expect("ws connect");
+
+    // First (and only) message: the could-not-open error text.
+    let first = tokio::time::timeout(Duration::from_secs(5), ws.next())
+        .await
+        .expect("timed out waiting for the error message — run_stream never answered")
+        .unwrap()
+        .unwrap();
+    assert!(
+        matches!(&first, Message::Text(t) if t.starts_with("Error: could not open")),
+        "expected could-not-open error, got {first:?}"
+    );
+
+    // Then a clean close within 5 s (pre-fix: error messages repeat forever).
+    let second = tokio::time::timeout(Duration::from_secs(5), ws.next())
+        .await
+        .expect("timed out waiting for close — probe-error infinite loop still present")
+        .unwrap()
+        .unwrap();
+    match second {
+        Message::Close(_) => {}
+        Message::Text(t) => {
+            panic!("expected Close after one error, got another text: {t}")
+        }
+        other => panic!("expected Close after one error, got {other:?}"),
+    }
+
+    // The permit must be released: /healthz reports no active clients again.
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let hz = http_get(port, "/healthz");
+    assert!(hz.contains("\"in_use\":0"), "permit leaked: {hz}");
+
+    let _ = child.kill().await;
+    let _ = child.wait().await;
+}
+
 /// Production hardening: /healthz liveness, optional token auth (401s),
 /// connection cap (503 on the overflow connection), and graceful shutdown.
 #[tokio::test]

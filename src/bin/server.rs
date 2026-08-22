@@ -343,3 +343,21 @@ fn find_web_dir() -> PathBuf {
 fn banner() -> &'static str {
     "  ▄▄▄▄▄▄▄ ▄▄▄▄▄▄▄ ▄▄▄▄▄▄  ▄▄▄  ▄▄▄▄▄▄▄ ▄    ▄ ▄▄▄▄▄▄▄ ▄▄▄▄▄▄  ▄▄▄▄▄▄  \n  █       █       █      \\█   █ █       █ █  █ █ █       █      \\█      \\ \n  █    ▄▄▄█   ▄   █  ▄▄▄▄▄█   █ █    ▄▄▄█ █  █▄█ █   ▄   █  ▄▄▄▄▄█  ▄▄▄▄▄█ \n  █   █▄▄▄█  █▄█  █ █▄▄▄▄▄█   █ █   █▄▄▄█ █       █  █▄█  █ █▄▄▄▄▄█ █▄▄▄▄▄  \n  █    ▄▄▄█       █▄▄▄▄▄  █   █▄█    ▄▄▄█ █▄▄▄▄▄▄▄█       █▄▄▄▄▄  █▄▄▄▄▄  \n  █   █▄▄▄█   ▄   █▄▄▄▄▄█  █▄▄█    █▄▄▄█       █   ▄   █▄▄▄▄▄█  █▄▄▄▄▄█ \n  █▄▄▄▄▄▄▄█▄▄█ █▄▄█▄▄▄▄▄▄▄█▄▄▄▄▄▄▄█▄▄▄▄▄▄▄█       █▄▄█ █▄▄█▄▄▄▄▄▄▄█▄▄▄▄▄▄  \n  ASCILINE·RS  —  Rust real-time ASCII streaming server"
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Structural pin of the candidate chain: in `cargo test` (cwd = manifest
+    /// root) one of ./web or <manifest>/web exists, so we must land on a real
+    /// web dir; the function itself must never panic and never return empty.
+    #[test]
+    fn find_web_dir_resolves_somewhere_real() {
+        let d = find_web_dir();
+        assert!(!d.as_os_str().is_empty());
+        assert!(
+            d.join("index.html").exists(),
+            "expected an existing web dir in test cwd, got {d:?}"
+        );
+    }
+}

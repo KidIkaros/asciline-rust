@@ -338,3 +338,88 @@ mod tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 }
+
+#[cfg(test)]
+mod ffmpeg_cmd_tests {
+    use super::*;
+
+    fn params(seek: f64, fps: Option<f64>, mirror: bool, webcam: bool) -> SourceParams {
+        SourceParams {
+            src: "clip.mp4".into(),
+            is_webcam: webcam,
+            cols: 64,
+            rows: 36,
+            target_fps: fps,
+            seek_secs: seek,
+            mirror,
+        }
+    }
+
+    fn argv(cmd: &Command) -> Vec<String> {
+        std::iter::once(cmd.get_program())
+            .chain(cmd.get_args())
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect()
+    }
+
+    #[test]
+    fn base_invocation() {
+        let a = argv(&build_ffmpeg_cmd(&params(0.0, None, false, false)));
+        let find = |s: &str| a.iter().position(|x| x == s);
+        assert_eq!(a[0], "ffmpeg");
+        assert!(a.contains(&"-nostdin".to_string()));
+        // -v error pair
+        let v = find("-v").unwrap();
+        assert_eq!(a[v + 1], "error");
+        assert!(a.contains(&"-fflags".to_string()) && a.contains(&"+genpts".to_string()));
+        assert!(a.windows(2).any(|w| w[0] == "-i" && w[1] == "clip.mp4"));
+        let vf = find("-vf").unwrap();
+        assert_eq!(a[vf + 1], "scale=64:36:flags=bilinear");
+        assert!(a.windows(2).any(|w| w[0] == "-pix_fmt" && w[1] == "rgb24"));
+        assert!(a.windows(2).any(|w| w[0] == "-f" && w[1] == "rawvideo"));
+        assert_eq!(a.last().unwrap(), "pipe:1");
+    }
+
+    #[test]
+    fn seek_adds_ss_before_input_only_when_positive() {
+        let with = argv(&build_ffmpeg_cmd(&params(2.5, None, false, false)));
+        let ss = with.iter().position(|x| x == "-ss").expect("-ss present");
+        assert_eq!(with[ss + 1], "2.500");
+        assert!(
+            with.iter().take(ss).all(|x| x != "-i"),
+            "-ss must precede -i"
+        );
+
+        let without = argv(&build_ffmpeg_cmd(&params(0.0, None, false, false)));
+        assert!(!without.contains(&"-ss".to_string()));
+    }
+
+    #[test]
+    fn fps_filter_styling_matches_format_fps() {
+        let int_fps = argv(&build_ffmpeg_cmd(&params(0.0, Some(30.0), false, false)));
+        assert!(int_fps.iter().any(|x| x.ends_with(",fps=30")));
+        let frac_fps = argv(&build_ffmpeg_cmd(&params(0.0, Some(29.97), false, false)));
+        assert!(frac_fps.iter().any(|x| x.ends_with(",fps=29.970000")));
+    }
+
+    #[test]
+    fn mirror_appends_hflip() {
+        let a = argv(&build_ffmpeg_cmd(&params(0.0, None, true, false)));
+        let vf = a.iter().position(|x| x == "-vf").unwrap();
+        assert!(a[vf + 1].ends_with(",hflip"));
+    }
+
+    #[test]
+    fn webcam_uses_v4l2_prefix_and_never_seeks() {
+        let a = argv(&build_ffmpeg_cmd(&params(5.0, None, false, true)));
+        // v4l2 options come as a contiguous group (after the base flags) and
+        // precede -i; seek is ignored entirely in webcam mode.
+        assert!(a
+            .windows(4)
+            .any(|w| w[0] == "-f" && w[1] == "v4l2" && w[2] == "-framerate" && w[3] == "30"));
+        assert!(!a.contains(&"-ss".to_string()), "webcam ignores seek");
+        let f = a.iter().position(|x| x == "-f").unwrap();
+        let i = a.iter().position(|x| x == "-i").unwrap();
+        assert!(f < i);
+    }
+}

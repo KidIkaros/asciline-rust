@@ -518,3 +518,119 @@ fn restore_terminal(out: &mut BufWriter<std::io::Stdout>) -> Result<()> {
     out.flush()?;
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn cell(ch: u8, r: u8, g: u8, b: u8) -> [u8; 4] {
+        [ch, r, g, b]
+    }
+
+    #[test]
+    fn grid_fixed_cols_uses_char_ratio() {
+        // aspect 1080/1920 = 0.5625 → 240 * 0.5625 * 0.45 = 60.75 → 61
+        assert_eq!(compute_grid(120, 40, 1920, 1080, 240), (240, 61));
+        // extreme wide aspect clamps rows to >= 1
+        assert_eq!(compute_grid(120, 40, 2000, 2, 80).1, 1);
+    }
+
+    #[test]
+    fn grid_auto_landscape_fits_width_then_height() {
+        // 120 cols fits: rows = round(120*0.5625*0.45)=round(30.375)=30 <= 40 lines
+        assert_eq!(compute_grid(120, 40, 1920, 1080, 0), (120, 30));
+        // height-limited: rows would be 30 > 20 lines → fit rows instead,
+        // cols = round(20 / (0.5625*0.45)) = round(79.01) = 79
+        assert_eq!(compute_grid(120, 20, 1920, 1080, 0), (79, 20));
+        // terminal width caps at 160
+        assert_eq!(compute_grid(500, 200, 640, 360, 0).0, 160);
+    }
+
+    #[test]
+    fn grid_auto_portrait_fits_height_then_width() {
+        // aspect 1920/1080 = 1.778; rows=50 → cols = round(50/(1.778*0.45))
+        // = round(62.5) = 63 (f64::round: half away from zero)
+        let (c, r) = compute_grid(100, 50, 1080, 1920, 0);
+        assert_eq!(r, 50);
+        assert_eq!(c, 63);
+        // narrow terminal triggers the clamp branch: cols 63 > safe 40
+        let (c, r) = compute_grid(40, 50, 1080, 1920, 0);
+        assert_eq!((c, r), (40, 32)); // rows = round(40*1.778*0.45) = 32
+    }
+
+    #[test]
+    fn pixel_cells_swap_bgr_into_wire_layout() {
+        assert_eq!(pixel_to_ansi_cells(&[10, 20, 30]), vec![b' ', 30, 20, 10]);
+        assert!(pixel_to_ansi_cells(&[]).is_empty());
+        // chunks_exact ignores a trailing partial pixel
+        assert_eq!(pixel_to_ansi_cells(&[1, 2, 3, 99]).len(), 4);
+    }
+
+    #[test]
+    fn pad_normalizes_lf_and_prefixes_every_line() {
+        assert_eq!(pad_x_per_line("a\nb", ""), "a\r\nb");
+        assert_eq!(pad_x_per_line("a\nb", ">>"), ">>a\r\n>>b");
+        // Quirk (pinned): pre-existing CR survives, so CRLF input gains a
+        // doubled CR ("\r" + normalized "\r\n"). Callers pass LF-only text.
+        assert_eq!(pad_x_per_line("a\r\nb", ""), "a\r\r\nb");
+    }
+
+    #[test]
+    fn render_minimal_exact_string() {
+        let cells = cell(b'#', 255, 0, 0);
+        assert_eq!(render_ansi(&cells, 1, 1, "", 0), "\x1b[38;2;255;0;0m#");
+    }
+
+    #[test]
+    fn render_rle_suppresses_repeat_colors_globally() {
+        // same color in both cells of one row: exactly one escape
+        let mut cells = Vec::new();
+        cells.extend_from_slice(&cell(b'A', 1, 2, 3));
+        cells.extend_from_slice(&cell(b'B', 1, 2, 3));
+        let s = render_ansi(&cells, 2, 1, "", 0);
+        assert_eq!(s.matches("38;2;").count(), 1);
+        assert!(s.ends_with("AB"));
+
+        // color change mid-row emits a second escape
+        let mut cells = Vec::new();
+        cells.extend_from_slice(&cell(b'A', 1, 2, 3));
+        cells.extend_from_slice(&cell(b'B', 9, 9, 9));
+        assert_eq!(render_ansi(&cells, 2, 1, "", 0).matches("38;2;").count(), 2);
+
+        // global tracking ACROSS rows: returning to row 0's color after a
+        // different row still needs a fresh escape...
+        let mut cells = Vec::new();
+        cells.extend_from_slice(&cell(b'A', 1, 2, 3));
+        cells.extend_from_slice(&cell(b'B', 9, 9, 9));
+        cells.extend_from_slice(&cell(b'C', 1, 2, 3));
+        let s = render_ansi(&cells, 1, 3, "", 0);
+        assert_eq!(s.matches("38;2;").count(), 3);
+        // ...and consecutive same-color rows share none
+        let mut cells = Vec::new();
+        for _ in 0..2 {
+            cells.extend_from_slice(&cell(b'X', 4, 5, 6));
+            cells.extend_from_slice(&cell(b'Y', 4, 5, 6));
+        }
+        let s = render_ansi(&cells, 2, 2, "", 0);
+        assert_eq!(s.matches("38;2;").count(), 1);
+        assert_eq!(s.matches("\r\n").count(), 1); // one row separator
+    }
+
+    #[test]
+    fn render_padding_shapes_output() {
+        // pad_y: two blank lines before row 0
+        let cells = cell(b'#', 0, 0, 0);
+        let s = render_ansi(&cells, 1, 1, "", 2);
+        assert!(s.starts_with("\r\n\r\n"));
+        // pad_x: prefix on first line and after each CRLF
+        let mut two_rows = Vec::new();
+        two_rows.extend_from_slice(&cell(b'A', 1, 1, 1));
+        two_rows.extend_from_slice(&cell(b'B', 2, 2, 2));
+        let s = render_ansi(&two_rows, 1, 2, "|", 0);
+        assert!(s.starts_with("|"));
+        assert!(s.contains("\r\n|"));
+        // total glyphs preserved regardless of padding/escapes
+        let glyphs: String = s.chars().filter(|c| *c == 'A' || *c == 'B').collect();
+        assert_eq!(glyphs, "AB");
+    }
+}

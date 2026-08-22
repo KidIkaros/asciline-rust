@@ -40,9 +40,9 @@ refactors are provably safe.
   measure-first — no threshold gate).
 
 **Plans:**
-- [ ] 02-01-PLAN.md — Backpressure extraction + server helper tests (TEST-01, TEST-02)
-- [ ] 02-02-PLAN.md — Player/bin-server/video pure-function tests (TEST-02)
-- [ ] 02-03-PLAN.md — CI coverage job (TEST-03)
+- [x] 02-01-PLAN.md — Backpressure extraction + server helper tests (TEST-01, TEST-02)
+- [x] 02-02-PLAN.md — Player/bin-server/video pure-function tests (TEST-02)
+- [x] 02-03-PLAN.md — CI coverage job (TEST-03)
 
 ## Future phases (candidates, unplanned)
 - **Refactor** — split `profile.rs` (2491L) and `server.rs` (1284L) into

@@ -365,7 +365,12 @@ fn main() -> Result<()> {
 
         let mut frame_index: u32 = 0;
         let mut bytes_written: u64 = 18;
-        while let Some(rgb) = reader.read_frame() {
+        loop {
+            // A decoder death mid-clip must abort the compile with the reason,
+            // not silently truncate the .ascf at whatever frame it died on.
+            let rgb = reader
+                .read_frame()?
+                .context("video ended before all frames were decoded")?;
             let msg: Vec<u8> = if let Some(pen) = pe.as_mut() {
                 // RGB24 → BGR (profile expects BGR), then optional color quantization
                 let mut bgr = Vec::with_capacity(rgb.len());

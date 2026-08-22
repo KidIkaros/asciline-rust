@@ -24,13 +24,18 @@ pub fn make_test_video(tag: &str) -> Option<std::path::PathBuf> {
     }
     let path =
         std::env::temp_dir().join(format!("asciline_e2e_{}_{}.mp4", std::process::id(), tag));
+    // 3 s (not 1 s): the load/e2e suites do multi-step client dances, and under
+    // parallel CI load those steps can outrun a 1 s clip — streams then hit
+    // natural EOF mid-test and release their slots, flaking healthz assertions.
+    // A longer clip keeps every stream alive for the whole test; frame-count
+    // expectations in these tests are lower bounds, so more frames are safe.
     let status = std::process::Command::new("ffmpeg")
         .args([
             "-y",
             "-f",
             "lavfi",
             "-i",
-            "testsrc2=size=320x180:rate=30:duration=1",
+            "testsrc2=size=320x180:rate=30:duration=3",
             "-pix_fmt",
             "yuv420p",
         ])

@@ -225,7 +225,14 @@ fn play_video(
     write!(stdout, "{DISABLE_WRAP}{HIDE_CURSOR}{BLACK_BG}")?;
     stdout.flush()?;
 
-    while let Some(rgb) = reader.read_frame() {
+    loop {
+        let rgb = match reader.read_frame() {
+            Ok(Some(rgb)) => rgb,
+            Ok(None) => break, // clean EOF
+            // A dead decoder is a real error in the terminal player too —
+            // report it instead of quietly exiting like a finished video.
+            Err(e) => return Err(e.context("video decode failed")),
+        };
         if stop.load(Ordering::SeqCst) {
             break;
         }

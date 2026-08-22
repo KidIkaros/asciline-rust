@@ -188,19 +188,34 @@ impl FrameReader {
         })
     }
 
-    /// Read one frame. Returns `None` at EOF / decode error.
-    pub fn read_frame(&mut self) -> Option<Vec<u8>> {
+    /// Read one frame.
+    ///
+    /// Returns `Ok(Some(bytes))` for a frame, `Ok(None)` for a CLEAN
+    /// end-of-file (ffmpeg exited 0 after producing its output), and `Err`
+    /// when ffmpeg died mid-stream or the pipe failed. The three-way
+    /// distinction matters: mapping decode death to "EOF" made the server
+    /// silently advance the playlist on every crash.
+    pub fn read_frame(&mut self) -> Result<Option<Vec<u8>>> {
         let mut buf = vec![0u8; self.frame_bytes];
         let mut filled = 0usize;
         while filled < self.frame_bytes {
             match self.stdout.read(&mut buf[filled..]) {
-                Ok(0) => return None, // EOF
+                Ok(0) => {
+                    // stdout closed: ffmpeg is done or dead — ask it which.
+                    // wait() returns promptly here (the child's stdout only
+                    // closes at exit for rawvideo pipes).
+                    let status = self.child.wait().context("ffmpeg wait failed")?;
+                    if status.success() {
+                        return Ok(None);
+                    }
+                    bail!("ffmpeg exited with {status}");
+                }
                 Ok(n) => filled += n,
                 Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
-                Err(_) => return None,
+                Err(e) => return Err(e).context("ffmpeg pipe read failed"),
             }
         }
-        Some(buf)
+        Ok(Some(buf))
     }
 }
 
@@ -208,5 +223,124 @@ impl Drop for FrameReader {
     fn drop(&mut self) {
         let _ = self.child.kill();
         let _ = self.child.wait();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ffmpeg_ok() -> bool {
+        std::process::Command::new("ffmpeg")
+            .arg("-version")
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status()
+            .map(|s| s.success())
+            .unwrap_or(false)
+    }
+
+    #[test]
+    fn parse_frac_edges() {
+        assert_eq!(parse_frac("30/1"), Some(30.0));
+        assert_eq!(parse_frac("0/0"), None);
+        assert_eq!(parse_frac("30000/1001"), Some(30000.0 / 1001.0));
+        assert_eq!(parse_frac("24"), None); // no slash → not a fraction
+        assert_eq!(parse_frac("x/y"), None);
+    }
+
+    #[test]
+    fn format_fps_styles() {
+        assert_eq!(format_fps(30.0), "30");
+        assert_eq!(format_fps(29.97), "29.970000");
+    }
+
+    /// An existing-but-empty file makes ffmpeg exit non-zero immediately.
+    /// Pre-fix read_frame mapped this to `None` — indistinguishable from a
+    /// clean end-of-file, so the playlist advanced silently. It must be an Err.
+    #[test]
+    fn read_frame_ffmpeg_death_is_err_not_silent_eof() {
+        let path = std::env::temp_dir().join(format!("asciline_empty_{}.mp4", std::process::id()));
+        std::fs::write(&path, b"").unwrap();
+        let pid = AtomicU32::new(0);
+        let params = SourceParams {
+            src: path.to_str().unwrap().to_string(),
+            is_webcam: false,
+            cols: 32,
+            rows: 18,
+            target_fps: None,
+            seek_secs: 0.0,
+            mirror: false,
+        };
+        let mut reader = FrameReader::new(&params, &pid).expect("spawn succeeds");
+        let err = reader
+            .read_frame()
+            .err()
+            .expect("empty input must surface as Err (ffmpeg died), not Ok(None)");
+        assert!(
+            format!("{err:#}").contains("ffmpeg exited"),
+            "error should name ffmpeg's exit status, got: {err:#}"
+        );
+        let _ = std::fs::remove_file(path);
+    }
+
+    /// A real clip streams frames, then ends with exactly one clean EOF —
+    /// and clean EOF is `Ok(None)` (child exited 0), not an error.
+    #[test]
+    fn read_frame_clean_eof_after_frames() {
+        if !ffmpeg_ok() {
+            eprintln!("ffmpeg not available — skipping");
+            return;
+        }
+        let dir = std::env::temp_dir().join(format!("asciline_vt_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("clip.mp4");
+        let st = std::process::Command::new("ffmpeg")
+            .args([
+                "-y",
+                "-f",
+                "lavfi",
+                "-i",
+                "testsrc2=size=64x36:rate=10:duration=1",
+                "-pix_fmt",
+                "yuv420p",
+            ])
+            .arg(&path)
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status()
+            .unwrap();
+        assert!(st.success(), "lavfi clip generation failed");
+
+        let pid = AtomicU32::new(0);
+        let params = SourceParams {
+            src: path.to_str().unwrap().to_string(),
+            is_webcam: false,
+            cols: 32,
+            rows: 18,
+            target_fps: None,
+            seek_secs: 0.0,
+            mirror: false,
+        };
+        let mut reader = FrameReader::new(&params, &pid).expect("spawn succeeds");
+        let frame_bytes = (32 * 18 * 3) as usize;
+        let mut frames = 0usize;
+        loop {
+            match reader.read_frame().expect("no errors on a healthy clip") {
+                Some(f) => {
+                    assert_eq!(f.len(), frame_bytes);
+                    frames += 1;
+                    assert!(frames < 1000, "runaway frame stream");
+                }
+                None => break,
+            }
+        }
+        assert!(
+            (5..=20).contains(&frames),
+            "expected roughly ~10 frames from a 1s 10fps clip, got {frames}"
+        );
+        // EOF must be final: subsequent reads keep returning clean EOF.
+        assert_eq!(reader.read_frame().unwrap(), None);
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

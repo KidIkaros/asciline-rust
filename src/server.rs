@@ -754,13 +754,22 @@ impl Pipeline {
             }
             loop {
                 match reader.read_frame() {
-                    Some(f) => {
+                    Ok(Some(f)) => {
                         if tx.blocking_send(FrameMsg::Frame(f)).is_err() {
                             break;
                         }
                     }
-                    None => {
+                    Ok(None) => {
                         let _ = tx.blocking_send(FrameMsg::Eof);
+                        break;
+                    }
+                    // ffmpeg died mid-stream: surface it as an error frame (the
+                    // stream loop tells the client and stops) instead of the
+                    // old silent "EOF → playlist advance". On seek/shutdown the
+                    // SIGKILLed child's error lands in a closing channel and is
+                    // discarded by `let _` — no behavior change there.
+                    Err(e) => {
+                        let _ = tx.blocking_send(FrameMsg::Error(format!("{e:#}")));
                         break;
                     }
                 }

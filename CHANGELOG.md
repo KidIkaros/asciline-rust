@@ -4,6 +4,15 @@ All notable changes to the ASCILINE Rust port are documented here. The format
 follows [Keep a Changelog](https://keepachangelog.com/); versioning follows
 [SemVer](https://semver.org/).
 
+## [0.2.0] - 2026-08-22
+
+Release of everything below plus the engineering-hygiene arc: server
+correctness fixes (loop wedge, silent-EOF, multi-viewer caveat), unknown-tag
+forward-compat guards in both decoders, backpressure extraction + 25 new
+unit tests, profile/server module splits (bit-exact proven), MSRV 1.87
+enforced in CI, single tungstenite stack, ffprobe off async workers, and a
+retrying test-infra server start.
+
 ## [Unreleased]
 
 ### Fixed

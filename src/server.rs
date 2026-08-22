@@ -547,6 +547,77 @@ enum FrameMsg {
     Error(String),
 }
 
+/// Client-backpressure state machine, extracted verbatim from `run_stream`.
+///
+/// Invariants (unit-tested below):
+/// - skipping arms only after `BACKLOG_HIGH` was exceeded on TWO consecutive
+///   buffer reports; any low report disarms;
+/// - the drop budget scales with fps (30% of a second's worth, min 1) so slow
+///   clips don't drop forever and fast ones can shed bursts;
+/// - skipped frames still advance `frame_index` in the caller — the encoder's
+///   delta chain stays coherent; only the counters live here.
+struct Backpressure {
+    backlog: i32,
+    consec_high: i32,
+    consec_drops: i32,
+    max_consec_drops: i32,
+}
+
+const BACKLOG_HIGH: i32 = 15;
+
+impl Backpressure {
+    fn new(target_fps: f64) -> Self {
+        Backpressure {
+            backlog: 0,
+            consec_high: 0,
+            consec_drops: 0,
+            max_consec_drops: ((target_fps * 0.3).round().max(1.0)) as i32,
+        }
+    }
+
+    /// Client reported its queue depth.
+    fn note_buffer(&mut self, depth: i64) {
+        self.backlog = depth.max(0) as i32;
+        if self.backlog > BACKLOG_HIGH {
+            self.consec_high += 1;
+        } else {
+            self.consec_high = 0;
+        }
+    }
+
+    /// Decide whether this frame slot should be skipped. Carries the same side
+    /// effects the inline code had (backlog drain + drop count).
+    fn should_skip(&mut self) -> bool {
+        if self.consec_high >= 2 && self.consec_drops < self.max_consec_drops {
+            self.backlog -= 1;
+            self.consec_drops += 1;
+            true
+        } else {
+            false
+        }
+    }
+
+    /// A frame was actually sent — the drop streak resets.
+    fn note_frame_sent(&mut self) {
+        self.consec_drops = 0;
+    }
+
+    /// Seek/reinit: fresh start for all counters.
+    fn reset(&mut self) {
+        self.backlog = 0;
+        self.consec_high = 0;
+        self.consec_drops = 0;
+    }
+
+    fn backlog(&self) -> i32 {
+        self.backlog
+    }
+
+    fn drops(&self) -> i32 {
+        self.consec_drops
+    }
+}
+
 enum SendKind {
     Text(String),
     Bytes(Vec<u8>),
@@ -1011,12 +1082,8 @@ async fn run_stream(
         let mut start_time = tokio::time::Instant::now();
         let mut paused = false;
 
-        // backpressure
-        const BACKLOG_HIGH: i32 = 15;
-        let max_consec_drops = ((target_fps * 0.3).round().max(1.0)) as i32;
-        let mut client_backlog: i32 = 0;
-        let mut consec_high = 0;
-        let mut consec_drops = 0;
+        // backpressure (decision logic in Backpressure, side effects here)
+        let mut bp = Backpressure::new(target_fps);
 
         // runtime filter state (mirrors the client's filter panel)
         let mut filter_palette = Palette::Default;
@@ -1061,18 +1128,11 @@ async fn run_stream(
                         frame_index = (target * target_fps).round() as u32;
                         start_time = tokio::time::Instant::now()
                             - Duration::from_secs_f64(frame_index as f64 * frame_t);
-                        client_backlog = 0;
-                        consec_high = 0;
-                        consec_drops = 0;
+                        bp.reset();
                     }
                     "buffer" => {
                         let depth = cmd.get("depth").and_then(|d| d.as_i64()).unwrap_or(0);
-                        client_backlog = depth.max(0) as i32;
-                        if client_backlog > BACKLOG_HIGH {
-                            consec_high += 1;
-                        } else {
-                            consec_high = 0;
-                        }
+                        bp.note_buffer(depth);
                     }
                     "reinit" => {
                         pixel = cmd.get("pixel").and_then(|p| p.as_bool()).unwrap_or(pixel);
@@ -1110,9 +1170,7 @@ async fn run_stream(
                         frame_index = (target * target_fps).round() as u32;
                         start_time = tokio::time::Instant::now()
                             - Duration::from_secs_f64(frame_index as f64 * frame_t);
-                        client_backlog = 0;
-                        consec_high = 0;
-                        consec_drops = 0;
+                        bp.reset();
                         println!(
                             "[REINIT] {}x{} → grid {}x{}",
                             info.width, info.height, ncols, nrows
@@ -1169,14 +1227,14 @@ async fn run_stream(
             }
 
             // ── Backpressure: client behind → skip a frame (keep deltas coherent) ──
-            if consec_high >= 2 && consec_drops < max_consec_drops {
+            if bp.should_skip() {
                 println!(
                     "[Backpressure] dropping frame {}, client_backlog={}, consec_drops={}",
-                    frame_index, client_backlog, consec_drops
+                    frame_index,
+                    bp.backlog(),
+                    bp.drops()
                 );
                 pipeline.skip.store(true, Ordering::SeqCst);
-                client_backlog -= 1;
-                consec_drops += 1;
                 frame_index += 1;
                 let elapsed = start_time.elapsed().as_secs_f64();
                 let wait = frame_index as f64 * frame_t - elapsed;
@@ -1185,7 +1243,7 @@ async fn run_stream(
                 }
                 continue;
             }
-            consec_drops = 0;
+            bp.note_frame_sent();
 
             // ── next decoded frame ──
             let frame_msg = match pipeline.frame_rx.recv().await {
@@ -1317,5 +1375,181 @@ async fn run_stream(
         if let Ok(mut l) = lat.lock() {
             l.flush();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashMap;
+    use std::sync::atomic::AtomicUsize;
+
+    fn test_state(token: Option<String>) -> AppState {
+        AppState {
+            queue: Vec::new(),
+            current_index: Arc::new(AtomicUsize::new(0)),
+            loop_playback: false,
+            debug: false,
+            tolerance: 8,
+            thumbnails: false,
+            fps_override: None,
+            web_dir: PathBuf::from("web"),
+            scrub_cache: Arc::new(tokio::sync::Mutex::new(HashMap::new())),
+            client_permits: Arc::new(tokio::sync::Semaphore::new(1)),
+            max_clients: 1,
+            latency_log: None,
+            ffmpeg_permits: Arc::new(tokio::sync::Semaphore::new(1)),
+            token,
+        }
+    }
+
+    // ── Backpressure state machine ──
+
+    #[test]
+    fn drop_budget_scales_with_fps() {
+        assert_eq!(Backpressure::new(30.0).max_consec_drops, 9);
+        assert_eq!(Backpressure::new(10.0).max_consec_drops, 3);
+        // round(1*0.3)=0 → floor of 1 applies
+        assert_eq!(Backpressure::new(1.0).max_consec_drops, 1);
+    }
+
+    #[test]
+    fn buffer_depth_clamps_negative_to_zero() {
+        let mut bp = Backpressure::new(30.0);
+        bp.note_buffer(-5);
+        assert_eq!(bp.backlog(), 0);
+    }
+
+    #[test]
+    fn high_threshold_is_strictly_greater() {
+        let mut bp = Backpressure::new(30.0);
+        bp.note_buffer(BACKLOG_HIGH as i64); // == 15, not high
+        bp.note_buffer(BACKLOG_HIGH as i64);
+        assert!(!bp.should_skip());
+        let mut bp2 = Backpressure::new(30.0);
+        bp2.note_buffer(BACKLOG_HIGH as i64 + 1);
+        bp2.note_buffer(BACKLOG_HIGH as i64 + 1);
+        assert!(bp2.should_skip());
+    }
+
+    #[test]
+    fn two_high_reports_arm_skipping_one_does_not() {
+        let mut bp = Backpressure::new(30.0);
+        bp.note_buffer((BACKLOG_HIGH + 1) as i64);
+        assert!(!bp.should_skip(), "single high report must not skip");
+        bp.note_buffer((BACKLOG_HIGH + 1) as i64);
+        assert!(bp.should_skip());
+    }
+
+    #[test]
+    fn skips_drain_backlog_and_respect_budget() {
+        let mut bp = Backpressure::new(10.0); // budget 3
+        bp.note_buffer(50);
+        bp.note_buffer(50);
+        for _ in 0..3 {
+            assert!(bp.should_skip());
+        }
+        assert_eq!(bp.drops(), 3);
+        assert_eq!(bp.backlog(), 47);
+        // budget exhausted even though backlog is still high
+        assert!(!bp.should_skip());
+    }
+
+    #[test]
+    fn low_buffer_disarms_skipping() {
+        let mut bp = Backpressure::new(30.0);
+        bp.note_buffer(99);
+        bp.note_buffer(99);
+        bp.note_buffer(5); // low report resets consec_high
+        assert!(!bp.should_skip());
+    }
+
+    #[test]
+    fn sent_frame_restores_drop_budget_mid_streak() {
+        let mut bp = Backpressure::new(10.0); // budget 3
+        bp.note_buffer(50);
+        bp.note_buffer(50);
+        for _ in 0..3 {
+            assert!(bp.should_skip());
+        }
+        bp.note_frame_sent(); // a real frame went out
+        assert!(bp.should_skip(), "budget must renew after a sent frame");
+    }
+
+    #[test]
+    fn reset_returns_to_fresh_state() {
+        let fresh = Backpressure::new(30.0);
+        let mut bp = Backpressure::new(30.0);
+        bp.note_buffer(99);
+        bp.note_buffer(99);
+        let _ = bp.should_skip();
+        bp.reset();
+        assert_eq!(bp.backlog, fresh.backlog);
+        assert_eq!(bp.consec_high, fresh.consec_high);
+        assert_eq!(bp.consec_drops, fresh.consec_drops);
+        assert!(!bp.should_skip());
+    }
+
+    // ── Origin / token helpers ──
+
+    #[test]
+    fn origin_hostname_extracts_host() {
+        assert_eq!(
+            origin_hostname("http://example.com/x?q=1"),
+            Some("example.com")
+        );
+        assert_eq!(
+            origin_hostname("https://host.local:8000"),
+            Some("host.local")
+        );
+        // Quirk (pinned): the port-split runs AFTER bracket stripping, so
+        // IPv6 hosts collapse to "" (::1 has no port to split off). Those
+        // origins land in origin_allowed's empty→allowed bucket — which is
+        // why [::1]-loopback browsers work at all.
+        assert_eq!(origin_hostname("http://[::1]:8000/"), Some(""));
+        assert_eq!(origin_hostname("null"), Some("null"));
+        assert_eq!(origin_hostname("example.com:3000"), Some("example.com"));
+    }
+
+    #[test]
+    fn origin_allowed_matrix() {
+        // non-browser clients send no Origin
+        assert!(origin_allowed(None, None));
+        assert!(origin_allowed(None, Some("192.168.1.5:8000")));
+        // localhost always allowed
+        assert!(origin_allowed(Some("http://localhost:8000"), None));
+        assert!(origin_allowed(
+            Some("http://127.0.0.1:3000"),
+            Some("10.0.0.9:80")
+        ));
+        // same-origin over LAN: Origin hostname == Host header hostname
+        assert!(origin_allowed(
+            Some("http://192.168.1.5:8000"),
+            Some("192.168.1.5:8000")
+        ));
+        // IP matches but Host header names something else → deny
+        assert!(!origin_allowed(
+            Some("http://192.168.1.5:8000"),
+            Some("10.0.0.2:8000")
+        ));
+        assert!(!origin_allowed(Some("http://192.168.1.5:8000"), None));
+        // Quirk (pinned): empty hostname is ALLOWED (`oh.is_empty() ||` sits
+        // in the allow branch) — this is what keeps scheme-less/IPv6 origins
+        // working. Changing it would break [::1] loopback browsers.
+        assert!(origin_allowed(Some("http:///path"), None));
+    }
+
+    #[test]
+    fn token_ok_matrix() {
+        // no token configured → everything passes
+        let open = test_state(None);
+        assert!(token_ok(&open, None));
+        assert!(token_ok(&open, Some("anything")));
+
+        let guarded = test_state(Some("s3cr3t".into()));
+        assert!(!token_ok(&guarded, None));
+        assert!(!token_ok(&guarded, Some("wrong")));
+        assert!(!token_ok(&guarded, Some("")));
+        assert!(token_ok(&guarded, Some("s3cr3t")));
     }
 }

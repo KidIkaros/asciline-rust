@@ -13,6 +13,10 @@
  *   tag 4 PROFILE: opt-in lossy DCT profile (pixel mode), see PROFILE.md
  *   tag 5 PROFILE_AQ: tag 4 + per-block adaptive quantization (luma AQ map)
  *
+ * Unknown tags are a loud error, never a silent fallback: both decoders
+ * throw a nameable Error on tags they do not implement (forward-compat
+ * contract, mirrors the Rust decoder).
+ *
  * Decoding MUST stay in arrival order (deltas patch the previous frame), so
  * callers feed messages through a sequential queue (see makeDecoder).
  */
@@ -213,7 +217,13 @@
     async function decode(message){
       const b=message instanceof Uint8Array?message:new Uint8Array(message);
       const dv=new DataView(b.buffer,b.byteOffset,b.byteLength);
-      const idx=dv.getUint32(0,false); const tag=b[4]; const payload=await inflate(b.subarray(5)); const ft=payload[0];
+      const idx=dv.getUint32(0,false); const tag=b[4];
+      // Forward-compat guard (mirrors the Rust decoder): refuse tags this
+      // decoder does not implement before parsing anything. When a future
+      // tag lands, bump the range floor here.
+      if (tag < TAG_PROFILE || tag > TAG_PROFILE_QPEL)
+        throw new Error('Unsupported ASCILINE profile codec tag: ' + tag + ' (supported: 4-7)');
+      const payload=await inflate(b.subarray(5)); const ft=payload[0];
       let off=1;
       if(ft===0){ // keyframe self-describes: [QF][cols u16][rows u16][aq_levels (tags 5/6)]
         const QF=payload[1]; const cols=(payload[2]<<8)|payload[3]; const rows=(payload[4]<<8)|payload[5];
@@ -307,7 +317,10 @@
           offset += 2 + cellBytes;
         }
       } else {
-        if (prev) return { frameIndex, frame: prev }; // graceful: repeat last frame on an unknown tag
+        // Loud failure on unknown tags: silently repeating the previous frame
+        // froze players on stale content when a newer compiler sent newer
+        // tags. Failing with a nameable error is the contract (mirrors the
+        // Rust decoder's forward-compat guard).
         throw new Error('Unknown ASCILINE codec tag: ' + tag);
       }
       prev = frame;

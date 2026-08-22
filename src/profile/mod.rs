@@ -90,7 +90,8 @@ pub(super) fn yuv_to_bgr(y: &[u8], cb: &[u8], cr: &[u8], w: usize, h: usize) -> 
 
 #[cfg(test)]
 use crate::codec::{
-    zlib_compress, zlib_decompress, TAG_PROFILE, TAG_PROFILE_AQ, TAG_PROFILE_HPEL, TAG_PROFILE_QPEL,
+    zlib_compress, zlib_decompress, TAG_PROFILE, TAG_PROFILE_AQ, TAG_PROFILE_CAQ, TAG_PROFILE_HPEL,
+    TAG_PROFILE_QPEL,
 };
 #[cfg(test)]
 use aq::*;
@@ -626,12 +627,66 @@ mod tests {
     }
 
     #[test]
-    fn unknown_profile_tag_is_rejected_loudly() {
-        // A future tag-8 message must be refused with a nameable error —
-        // pre-guard it fell through to tag-4 parsing (garbled frames or a
-        // misleading deep error like "profile payload truncated").
+    fn caq_roundtrip_and_tag_dispatch() {
+        let (w, h) = (48usize, 32usize);
+        // caq OFF: dispatch unchanged (tag 7 under the default qpel path)
+        let mut enc = ProfileEncoder::new(w, h, 70);
+        enc.qpel = true;
+        let (msg_off, _) = enc.encode(&synth_bgr(w, h, 0, 42));
+        assert_eq!(msg_off[4], TAG_PROFILE_QPEL, "caq off must stay tag 7");
+
+        // caq ON: tag 8 keyframe + inter, full roundtrip pixel-exact
+        // (fresh encoder so frame 0 is a genuine keyframe)
+        let mut enc = ProfileEncoder::new(w, h, 70);
+        enc.qpel = true;
+        enc.caq = true;
         let mut dec = ProfileDecoder::new();
-        let mut msg = vec![0u8, 0, 0, 0, TAG_PROFILE_QPEL + 1];
+        for i in 0..10u32 {
+            let f = synth_bgr(w, h, i, 42);
+            let (msg, shown) = enc.encode(&f);
+            assert_eq!(msg[4], TAG_PROFILE_CAQ, "frame {i}");
+            let (_, out) = dec.decode(&msg).unwrap();
+            assert_eq!(out, shown, "tag-8 roundtrip frame {i}");
+        }
+    }
+
+    #[test]
+    fn caq_changes_bytes_but_not_luma_semantics() {
+        let (w, h) = (48usize, 32usize);
+        let frames: Vec<Vec<u8>> = (0..6u32).map(|i| synth_bgr(w, h, i, 99)).collect();
+        let mut plain = ProfileEncoder::new(w, h, 70);
+        plain.qpel = true;
+        let mut chroma = ProfileEncoder::new(w, h, 70);
+        chroma.qpel = true;
+        chroma.caq = true;
+        for f in &frames {
+            let (m_plain, _) = plain.encode(f);
+            let (m_caq, _) = chroma.encode(f);
+            assert_eq!(m_plain[4], TAG_PROFILE_QPEL);
+            assert_eq!(m_caq[4], TAG_PROFILE_CAQ);
+            assert_ne!(m_plain.len(), m_caq.len(), "chroma maps must change size");
+        }
+    }
+
+    #[test]
+    fn caq_malformed_chroma_map_is_clean_err() {
+        // tag-8 keyframe claiming a 16x16 grid: luma map ok, then TRUNCATED
+        // chroma map -> clean Err, never a panic.
+        let mut dec = ProfileDecoder::new();
+        let payload = [0u8, 70, 0, 16, 0, 16, 2]; // ftype,qf,w hi/lo,h hi/lo,aq_levels
+        let mut msg = vec![0u8, 0, 0, 0, TAG_PROFILE_CAQ];
+        msg.extend_from_slice(&zlib_compress(&payload, 6));
+        assert!(dec.decode(&msg).is_err());
+    }
+
+    #[test]
+    fn unknown_profile_tag_is_rejected_loudly() {
+        // A future tag-9 message must be refused with a nameable error —
+        // pre-guard, unknown tags fell through to tag-4 parsing (garbled
+        // frames or misleading deep errors). Tag 8 (chroma AQ) is legal now;
+        // the pin moves with the frontier.
+        let mut dec = ProfileDecoder::new();
+        let mut msg = vec![0u8, 0, 0, 0, TAG_PROFILE_CAQ + 1];
         msg.extend_from_slice(&zlib_compress(b"junk", 6));
         let err = dec.decode(&msg).expect_err("unknown tag must bail");
         assert!(

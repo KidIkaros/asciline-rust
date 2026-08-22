@@ -83,6 +83,13 @@ struct Args {
     /// decoder at web/codec.js >= this commit.
     #[arg(long, default_value_t = 2)]
     aq: u8,
+    /// Chroma adaptive quantization (tag 8): one packed 2-level map per
+    /// chroma plane from that plane's own block variance — the colour
+    /// analogue of --aq. Emits tag 8 (quarter-pel + chroma AQ); requires the
+    /// quarter-pel path (incompatible with --no-qpel/--no-hpel) and the
+    /// browser decoder at web/codec.js >= this commit.
+    #[arg(long, default_value_t = 0)]
+    caq: u8,
     /// Disable half-pixel motion compensation: emit tag 5 (AQ) / tag 4
     /// (bit-exact with codec.py) instead of the default tag 6. Half-pel
     /// refines the best integer motion vector to half-pel precision and the
@@ -292,6 +299,15 @@ fn main() -> Result<()> {
         // wins over hpel (a strict superset), and --no-hpel disables both.
         pe.qpel = !args.no_qpel && !args.no_hpel;
         pe.hpel = !args.no_hpel && !pe.qpel;
+        if args.caq > 0 {
+            if args.caq != 2 {
+                anyhow::bail!("--caq supports only level 2 (got {})", args.caq);
+            }
+            if !pe.qpel {
+                anyhow::bail!("--caq emits tag 8 (quarter-pel + chroma AQ) and cannot be combined with --no-qpel/--no-hpel");
+            }
+            pe.caq = true;
+        }
         pe.qpel_6tap = !args.qpel_bilinear;
         if args.hard {
             pe.level = 9; // --hard applies to the profile's zlib stage too

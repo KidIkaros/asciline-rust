@@ -50,6 +50,16 @@ pub const TAG_PROFILE_HPEL: u8 = 6;
 /// whenever sub-pixel motion does not help — so it is never worse.
 pub const TAG_PROFILE_QPEL: u8 = 7;
 
+/// Tag 8: quarter-pel profile + per-chroma-plane adaptive quantization
+/// (`--caq 2`). Keyframe header is IDENTICAL to tags 6/7 (`[QF][cols u16]
+/// [rows u16][aq_levels u8]`, always present — the byte describes LUMA AQ;
+/// chroma AQ presence is signaled by the tag itself). Each chroma plane's
+/// payload leads with its own packed 2-level map (same bit packing as luma:
+/// `log2(2) = 1` bit per block, MSB-first, blocks = (W/16)x(H/16)) and its
+/// blocks dequantize with the scaled table `floor((m*num+2)/4)` over
+/// `AQ_NUMS_2`. Luma behavior is exactly tag 7. A strict superset of tag 7.
+pub const TAG_PROFILE_CAQ: u8 = 8;
+
 pub const KEYFRAME_INTERVAL: u32 = 48;
 pub const DEFAULT_LEVEL: u32 = 3;
 

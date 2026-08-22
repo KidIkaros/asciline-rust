@@ -51,7 +51,7 @@
 //! representable in quarter-pel units, so the encoder is never worse.
 
 use crate::codec::{
-    zlib_compress, TAG_PROFILE, TAG_PROFILE_AQ, TAG_PROFILE_HPEL, TAG_PROFILE_QPEL,
+    zlib_compress, TAG_PROFILE, TAG_PROFILE_AQ, TAG_PROFILE_CAQ, TAG_PROFILE_HPEL, TAG_PROFILE_QPEL,
 };
 use crate::quality::{psnr, ssim, QualityStats};
 use rayon::prelude::*;
@@ -104,6 +104,11 @@ pub struct ProfileEncoder {
     /// two- and four-level maps derived from each block's luma variance —
     /// flat blocks quantize coarser, detail blocks finer (x264-style AQ).
     pub aq_levels: u8,
+    /// Chroma adaptive quantization (tag 8): per-plane 2-level maps for U
+    /// and V derived from each block's own chroma variance. Requires the
+    /// quarter-pel path (tag 8 is defined as tag 7 + chroma AQ). `false`
+    /// preserves byte-exact tag 4-7 output.
+    pub caq: bool,
     /// Motion search radius (integer pixels, ±N). Larger radii help smooth
     /// pans/zooms (e.g. drone footage); ±3 matches codec.py.
     pub r_search: i32,
@@ -202,6 +207,7 @@ impl ProfileEncoder {
             dz,
             skip_t,
             aq_levels: 0, // off by default: tag 4, bit-exact original behavior
+            caq: false,   // off by default: tags 4-7, bit-exact original behavior
             r_search: DEFAULT_R_SEARCH,
             rdo_lambda: 0.0,
             hpel: false,     // off by default: tag 4/5, bit-exact original behavior
@@ -352,6 +358,17 @@ impl ProfileEncoder {
         } else {
             (0, None)
         };
+        // Tag 8 (chroma AQ): one packed 2-level map per chroma plane, from
+        // that plane's own variance vs its median block — the direct chroma
+        // analogue of the luma classifier above.
+        let caq_maps: [Option<Vec<u8>>; 2] = if self.caq {
+            [
+                Some(pack_aq_map(&aq_indices(&planes[1], cw, ch, 2), 1)),
+                Some(pack_aq_map(&aq_indices(&planes[2], cw, ch, 2), 1)),
+            ]
+        } else {
+            [None, None]
+        };
 
         let mut payload: Vec<u8> = Vec::new();
         payload.push(ftype);
@@ -363,7 +380,7 @@ impl ProfileEncoder {
             payload.push(self.qf);
             payload.extend_from_slice(&(w as u16).to_be_bytes());
             payload.extend_from_slice(&(h as u16).to_be_bytes());
-            if aq.0 > 0 || self.hpel || self.qpel {
+            if aq.0 > 0 || self.hpel || self.qpel || self.caq {
                 payload.push(aq.0);
             }
         }
@@ -377,9 +394,12 @@ impl ProfileEncoder {
             } else {
                 None
             };
-            // The AQ map is luma-only (chroma always uses the base tables).
+            // Luma uses the tag-5 AQ machinery; chroma joins only under
+            // tag 8 with its own per-plane packed map.
             let (al, am) = if pi == 0 {
                 (aq.0, aq.1.as_deref())
+            } else if self.caq {
+                (2, caq_maps[pi - 1].as_deref())
             } else {
                 (0, None)
             };
@@ -421,7 +441,9 @@ impl ProfileEncoder {
         // when none are on we emit tag 5 (AQ) or the plain tag 4 for full
         // compat. qpel wins over hpel when both are set (a strict superset —
         // quarter-pel units represent every half-pel vector).
-        msg.push(if self.qpel {
+        msg.push(if self.caq {
+            TAG_PROFILE_CAQ
+        } else if self.qpel {
             TAG_PROFILE_QPEL
         } else if self.hpel {
             TAG_PROFILE_HPEL

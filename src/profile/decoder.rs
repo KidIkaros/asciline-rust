@@ -51,7 +51,8 @@
 //! representable in quarter-pel units, so the encoder is never worse.
 
 use crate::codec::{
-    zlib_decompress, TAG_PROFILE, TAG_PROFILE_AQ, TAG_PROFILE_HPEL, TAG_PROFILE_QPEL,
+    zlib_decompress, TAG_PROFILE, TAG_PROFILE_AQ, TAG_PROFILE_CAQ, TAG_PROFILE_HPEL,
+    TAG_PROFILE_QPEL,
 };
 use anyhow::{bail, Result};
 
@@ -118,8 +119,8 @@ impl ProfileDecoder {
         // implement, BEFORE any parsing. Pre-guard, an unknown tag fell
         // through to tag-4 handling (garbled frames or a misleading deep
         // error). When a future tag lands here, bump the range floor.
-        if !(TAG_PROFILE..=TAG_PROFILE_QPEL).contains(&tag) {
-            bail!("unsupported profile codec tag {tag} (supported: 4-7)");
+        if !(TAG_PROFILE..=TAG_PROFILE_CAQ).contains(&tag) {
+            bail!("unsupported profile codec tag {tag} (supported: 4-8)");
         }
         let payload = zlib_decompress(&msg[5..])?;
         if payload.is_empty() {
@@ -151,35 +152,39 @@ impl ProfileDecoder {
             {
                 bail!("profile grid {w}x{h} out of bounds");
             }
-            // Tags 5/6/7 keyframes carry one extra header byte: the AQ level
-            // count. Tag 5 pushes it only when AQ is on (2|4); tags 6/7 always
-            // carry it (0 = AQ off) so parsing is unambiguous.
-            self.aq_levels =
-                if tag == TAG_PROFILE_AQ || tag == TAG_PROFILE_HPEL || tag == TAG_PROFILE_QPEL {
-                    if payload.len() < 7 {
-                        bail!("profile AQ keyframe truncated");
+            // Tags 5-8 keyframes carry one extra header byte: the AQ level
+            // count. Tag 5 pushes it only when AQ is on (2|4); tags 6-8 always
+            // carry it (0 = luma AQ off) so parsing is unambiguous. Under tag
+            // 8 the byte describes LUMA; chroma maps are implied by the tag.
+            self.aq_levels = if tag == TAG_PROFILE_AQ
+                || tag == TAG_PROFILE_HPEL
+                || tag == TAG_PROFILE_QPEL
+                || tag == TAG_PROFILE_CAQ
+            {
+                if payload.len() < 7 {
+                    bail!("profile AQ keyframe truncated");
+                }
+                let lv = payload[6];
+                // Only the levels the encoder can emit are accepted: tag 5
+                // carries 2|4, tags 6/7 additionally carry 0 (AQ off).
+                // Anything else (e.g. 1, which would make log2(levels) = 0
+                // and divide by zero in the map unpacker) is a clean bail,
+                // not a panic.
+                if tag == TAG_PROFILE_AQ {
+                    if lv != 2 && lv != 4 {
+                        bail!("profile AQ levels {lv} out of bounds (2 or 4)");
                     }
-                    let lv = payload[6];
-                    // Only the levels the encoder can emit are accepted: tag 5
-                    // carries 2|4, tags 6/7 additionally carry 0 (AQ off).
-                    // Anything else (e.g. 1, which would make log2(levels) = 0
-                    // and divide by zero in the map unpacker) is a clean bail,
-                    // not a panic.
-                    if tag == TAG_PROFILE_AQ {
-                        if lv != 2 && lv != 4 {
-                            bail!("profile AQ levels {lv} out of bounds (2 or 4)");
-                        }
-                    } else if lv != 0 && lv != 2 && lv != 4 {
-                        bail!("profile AQ levels {lv} out of bounds (0, 2 or 4)");
-                    }
-                    off = 7;
-                    lv
-                } else {
-                    off = 6;
-                    0
-                };
+                } else if lv != 0 && lv != 2 && lv != 4 {
+                    bail!("profile AQ levels {lv} out of bounds (0, 2 or 4)");
+                }
+                off = 7;
+                lv
+            } else {
+                off = 6;
+                0
+            };
             self.mc = match tag {
-                TAG_PROFILE_QPEL => McMode::QuarterPel,
+                TAG_PROFILE_CAQ | TAG_PROFILE_QPEL => McMode::QuarterPel,
                 TAG_PROFILE_HPEL => McMode::HalfPel,
                 _ => McMode::Integer,
             };
@@ -207,22 +212,31 @@ impl ProfileDecoder {
         for i in 0..3 {
             spare[i].buf.copy_from_slice(&cur[i].buf);
         }
-        // AQ applies to the luma plane only; chroma always uses the base
-        // tables. Sub-pixel motion likewise applies to the luma plane only
-        // (the plane that carries motion vectors).
-        let frame_aq =
-            if tag == TAG_PROFILE_AQ || tag == TAG_PROFILE_HPEL || tag == TAG_PROFILE_QPEL {
-                self.aq_levels
-            } else {
-                0
-            };
+        // Luma AQ via the header levels; chroma AQ (2-level, own packed map)
+        // only under tag 8. Sub-pixel motion likewise applies to the luma
+        // plane only (the plane that carries motion vectors).
+        let frame_aq = if tag == TAG_PROFILE_AQ
+            || tag == TAG_PROFILE_HPEL
+            || tag == TAG_PROFILE_QPEL
+            || tag == TAG_PROFILE_CAQ
+        {
+            self.aq_levels
+        } else {
+            0
+        };
         for pi in 0..3usize {
             let qm = if pi == 0 {
                 self.ql.as_ref().unwrap()
             } else {
                 self.qc.as_ref().unwrap()
             };
-            let aq = if pi == 0 { frame_aq } else { 0 };
+            let aq = if pi == 0 {
+                frame_aq
+            } else if tag == TAG_PROFILE_CAQ {
+                2
+            } else {
+                0
+            };
             off = dec_plane(
                 &payload,
                 off,

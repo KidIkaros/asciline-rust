@@ -1651,6 +1651,13 @@ impl ProfileDecoder {
         }
         let tag = msg[4];
         let idx = u32::from_be_bytes([msg[0], msg[1], msg[2], msg[3]]);
+        // Forward-compat guard: refuse anything this decoder does not
+        // implement, BEFORE any parsing. Pre-guard, an unknown tag fell
+        // through to tag-4 handling (garbled frames or a misleading deep
+        // error). When a future tag lands here, bump the range floor.
+        if !(TAG_PROFILE..=TAG_PROFILE_QPEL).contains(&tag) {
+            bail!("unsupported profile codec tag {tag} (supported: 4-7)");
+        }
         let payload = zlib_decompress(&msg[5..])?;
         if payload.is_empty() {
             bail!("profile payload empty");
@@ -2487,5 +2494,50 @@ mod tests {
         let mut msg = vec![0u8, 0, 0, 0, TAG_PROFILE];
         msg.extend_from_slice(&zlib_compress(&[1], 6));
         assert!(dec.decode(&msg).is_err());
+    }
+
+    #[test]
+    fn unknown_profile_tag_is_rejected_loudly() {
+        // A future tag-8 message must be refused with a nameable error —
+        // pre-guard it fell through to tag-4 parsing (garbled frames or a
+        // misleading deep error like "profile payload truncated").
+        let mut dec = ProfileDecoder::new();
+        let mut msg = vec![0u8, 0, 0, 0, TAG_PROFILE_QPEL + 1];
+        msg.extend_from_slice(&zlib_compress(b"junk", 6));
+        let err = dec.decode(&msg).expect_err("unknown tag must bail");
+        assert!(
+            format!("{err:#}").contains("unsupported profile codec tag"),
+            "wrong error: {err:#}"
+        );
+    }
+
+    #[test]
+    fn unknown_tag_on_inter_frame_rejected_before_keyframe_check() {
+        // The whitelist fires before any state checks, so an unknown tag on a
+        // delta-frame shape gives the unsupported-tag reason, not
+        // "inter frame before any keyframe".
+        let mut dec = ProfileDecoder::new();
+        let mut msg = vec![0u8, 0, 0, 7, TAG_PROFILE_QPEL + 2];
+        msg.extend_from_slice(&zlib_compress(&[1], 6));
+        let err = dec.decode(&msg).expect_err("tag 9 must bail");
+        assert!(
+            format!("{err:#}").contains("unsupported profile codec tag 9"),
+            "wrong error: {err:#}"
+        );
+    }
+
+    #[test]
+    fn profile_decoder_rejects_adaptive_tags() {
+        // Tags 0-3 belong to the adaptive decoder; routing one to the profile
+        // decoder is protocol misuse and must not be parsed as anything.
+        for tag in [0u8, 1, 2, 3] {
+            let mut dec = ProfileDecoder::new();
+            let mut msg = vec![0u8, 0, 0, 42, tag];
+            msg.extend_from_slice(&zlib_compress(b"raw-ish", 6));
+            assert!(
+                dec.decode(&msg).is_err(),
+                "adaptive tag {tag} must be rejected by the profile decoder"
+            );
+        }
     }
 }

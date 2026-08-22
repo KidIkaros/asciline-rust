@@ -61,6 +61,23 @@ differentials, pinning tests, and coverage guard from phases 01–02.
 - [x] 03-01-PLAN.md — profile split (REFACTOR-01)
 - [x] 03-02-PLAN.md — server split (REFACTOR-02)
 
+## Phase 04: Hygiene
+
+**Goal:** The project's outward claims are enforced (MSRV), the dependency
+tree carries one websocket stack, no blocking subprocess runs on async
+workers, and the test-infra port race is dead at the source.
+
+**Requirements:**
+- `[HYG-01]` `rust-version = "1.87"` declared + CI msrv job on pinned toolchain.
+- `[HYG-02]` Single tungstenite version in Cargo.lock.
+- `[HYG-03]` `probe_video` off the async workers (spawn_blocking).
+- `[HYG-04]` Retrying server-start helper kills the free_port TOCTOU flake.
+
+**Plans:**
+- [ ] 04-01-PLAN.md — spawn_blocking probe (HYG-03) · wave 1
+- [ ] 04-02-PLAN.md — test-infra port race (HYG-04) · wave 1
+- [ ] 04-03-PLAN.md — MSRV + tungstenite dedup (HYG-01/02) · wave 2
+
 ## Future phases (candidates, unplanned)
 - **Refactor** — split `profile.rs` (2491L) and `server.rs` (1284L) into
   submodules, provably safe behind the differentials.

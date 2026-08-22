@@ -277,3 +277,51 @@ jobs:
 
       - name: Run cargo audit
         run: cargo audit
+
+  coverage:
+    name: Coverage (cargo-llvm-cov, measure-first)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      # Measure-first policy: no fail-under threshold yet. Once a baseline
+      # exists (see the uploaded summary), a gate can be added deliberately.
+      #
+      # Known caveat, documented rather than hacked around: e2e/load tests
+      # spawn the server as a separate process; coverage of that spawned
+      # binary is not merged back into this report, so server internals show
+      # undercounted here — their logic is covered by the lib/bin unit tests
+      # added in phase 02 and by the inline cfg(test) modules.
+      #
+      # Local reproduction:
+      #   cargo llvm-cov --workspace --summary-only     # terminal table
+      #   cargo llvm-cov --workspace --lcov --output-path lcov.info
+
+      - name: Install ffmpeg (test suite needs it)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+
+      - name: Install Rust toolchain (stable)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: llvm-tools-preview
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+
+      - name: Install cargo-llvm-cov
+        run: cargo install cargo-llvm-cov --locked || cargo install cargo-llvm-cov
+
+      - name: Generate coverage (lcov + terminal summary)
+        run: |
+          cargo llvm-cov --workspace --lcov --output-path lcov.info
+          cargo llvm-cov --workspace --summary-only | tee coverage-summary.txt | tail -40
+
+      - name: Upload coverage artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-report
+          path: |
+            lcov.info
+            coverage-summary.txt

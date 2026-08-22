@@ -78,6 +78,26 @@ workers, and the test-infra port race is dead at the source.
 - [x] 04-02-PLAN.md — test-infra port race (HYG-04) · wave 1
 - [x] 04-03-PLAN.md — MSRV + tungstenite dedup (HYG-01/02) · wave 2
 
+## Phase 05: Chroma AQ (tag 8)
+
+**Goal:** Close the color gap the measurements expose (PSNR-RGB ~33 vs PSNR-Y
+~39.5 dB) with per-chroma-plane 2-level adaptive quantization behind new wire
+tag 8 — opt-in `--caq 2`, byte-exact escape, full browser lockstep, honest
+measured verdict.
+
+**Requirements:**
+- `[CAQ-01]` Tag-8 Rust codec: encoder emits under --caq only (off = byte-exact
+  tag 7); decoder parses chroma maps; whitelist extends cleanly.
+- `[CAQ-02]` Browser lockstep: codec.js tag-8 decode bit-exact vs Rust
+  (new differential checker in CI); unknown-tag pin moved to 9; fuzz seeds
+  reach tag-8 paths.
+- `[CAQ-03]` Measured verdict on pinned clips: >= +0.30 dB PSNR-RGB at
+  <= +1.5% size, PSNR-Y within -0.10 dB -> adopt-opt-in / scope / reject,
+  docs fully synced, no default change.
+
+**Plans:** 05-01 (Rust) -> 05-02 (browser+differentials+fuzz) -> 05-03
+(measure+verdict+docs). Research: .planning/phases/05-chroma-aq/RESEARCH.md
+
 ## Future phases (candidates, unplanned)
 - **Refactor** — split `profile.rs` (2491L) and `server.rs` (1284L) into
   submodules, provably safe behind the differentials.

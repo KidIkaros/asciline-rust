@@ -34,6 +34,25 @@ jobs:
       - name: cargo check
         run: cargo check --workspace
 
+  msrv:
+    name: MSRV (1.87)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      # Enforces the README's "Rust 1.87+" claim: Cargo.toml carries
+      # rust-version = "1.87", and this job proves the workspace still
+      # COMPILES on exactly that toolchain. Catches accidental MSRV bumps
+      # (e.g. a new std API in a dependency or our own code).
+      - name: Install Rust toolchain (pinned 1.87.0)
+        uses: dtolnay/rust-toolchain@1.87.0
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+
+      - name: cargo check (all targets on MSRV)
+        run: cargo check --workspace --all-targets
+
   test:
     name: Test + differentials + e2e + quality gate
     runs-on: ubuntu-latest

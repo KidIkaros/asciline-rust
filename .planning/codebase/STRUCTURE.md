@@ -24,7 +24,10 @@ asciline-rust/
 │   ├── protocol.rs         # INIT message, .ascf container, seek index (312 lines)
 │   ├── quality.rs          # PSNR / SSIM metrics + QualityStats (638 lines)
 │   ├── queue.rs            # Playback queue: file/folder/playlist (192 lines)
-│   ├── server.rs           # axum HTTP+WS server, stream pipeline (1284 lines)
+│   ├── server/             # axum HTTP+WS server (directory module)
+│   │   ├── mod.rs          #   AppState, router, ws_handler + run_stream, tests
+│   │   ├── http.rs         #   static/audio/scrub handlers + origin checks
+│   │   └── pipeline.rs     #   FrameMsg/Backpressure/EncoderState/Pipeline
 │   ├── video.rs            # ffmpeg/ffprobe CLI plumbing (212 lines)
 │   └── bin/
 │       ├── server.rs       # asciline-server bootstrap (345 lines)
@@ -88,8 +91,8 @@ asciline-rust/
 
 **`src/`:**
 - Purpose: the `asciline` library — all domain logic lives here; binaries must stay thin.
-- Contains: flat single-word modules for most concerns; `src/profile/` is a directory module split by codec concern (aq/quant_dct/motion/encoder/decoder) with re-exports preserving the old public API. Size signals importance: encoder.rs (908) > quality.rs > server internals.
-- Key files: `src/lib.rs` (registration + re-export point), `src/codec.rs` + `src/profile/` (both codecs; profile is a dir module).
+- Contains: flat single-word modules for most concerns; `src/profile/` and `src/server/` are directory modules with re-exports preserving the old public APIs. Size signals importance: profile/encoder.rs (908) > server/mod.rs (790) > quality.rs.
+- Key files: `src/lib.rs` (registration + re-export point), `src/codec.rs` + `src/profile/` (codecs), `src/server/` (streaming server; run_stream stays in mod.rs by design — highest-risk async loop).
 
 **`src/bin/`:**
 - Purpose: CLI entry points declared as `[[bin]]` in `Cargo.toml` (`asciline-server`, `asciline-player`, `asciline-compile`, `asciline-render`).

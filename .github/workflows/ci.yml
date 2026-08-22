@@ -69,6 +69,7 @@ jobs:
           node experiments/check_profile_qpel_vectors.js
           cargo test --test decode_python_vectors -- --ignored
           node experiments/check_rust_vectors.js
+          node experiments/check_unknown_tag.js
 
       - name: Browser-decoder playback of committed .ascf samples (codec.js end-to-end)
         # The exact .ascf bytes shipped in samples/ must decode cleanly in the

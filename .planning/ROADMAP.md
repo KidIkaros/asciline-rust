@@ -24,10 +24,27 @@ unknown wire tags loudly instead of garbling or freezing.
 - [ ] 01-01-PLAN.md — Server stream-loop robustness (CORR-01..03)
 - [ ] 01-02-PLAN.md — Decoder unknown-tag forward-compat guards (CORR-04)
 
-## Future phases (candidates, unplanned)
+## Phase 02: Test foundation
 
-- **Test foundation** — extract backpressure state machine; unit tests for
-  `server.rs` command handling; coverage job in CI.
+**Goal:** The fragile inline state machine and the pure helper surface are
+pinned by unit tests, and CI measures coverage on every run — so Phase 03's
+refactors are provably safe.
+
+**Requirements:**
+- `[TEST-01]` Backpressure/skip decisions live in a named, unit-tested struct;
+  `run_stream` behavior unchanged (e2e/load prove it).
+- `[TEST-02]` Pure helpers covered: server origin/token checks; player grid,
+  padding, ANSI rendering, pixel cells; web-dir fallback chain; ffmpeg
+  command assembly.
+- `[TEST-03]` Coverage job in CI (cargo-llvm-cov, artifact upload,
+  measure-first — no threshold gate).
+
+**Plans:**
+- [ ] 02-01-PLAN.md — Backpressure extraction + server helper tests (TEST-01, TEST-02)
+- [ ] 02-02-PLAN.md — Player/bin-server/video pure-function tests (TEST-02)
+- [ ] 02-03-PLAN.md — CI coverage job (TEST-03)
+
+## Future phases (candidates, unplanned)
 - **Refactor** — split `profile.rs` (2491L) and `server.rs` (1284L) into
   submodules, provably safe behind the differentials.
 - **Hygiene** — MSRV field + CI job, tokio-tungstenite dedup (0.26 vs 0.29),

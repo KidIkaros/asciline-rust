@@ -14,7 +14,13 @@ asciline-rust/
 │   ├── codec.rs            # Adaptive lossless codec, tags 0–3 (608 lines)
 │   ├── filters.rs          # Gray LUT + sharpen filters (130 lines)
 │   ├── mapper.rs           # Pixel → ASCII/pixel-block mapping (253 lines)
-│   ├── profile.rs          # Lossy DCT codec, tags 4–7 (2491 lines, largest)
+│   ├── profile/            # Lossy DCT codec, tags 4–7 (directory module)
+│   │   ├── mod.rs          #   shared plumbing (yuv_to_bgr), re-exports, tests
+│   │   ├── aq.rs           #   adaptive-quantization maps (tag 5)
+│   │   ├── quant_dct.rs    #   DCT basis, zigzag, quant tables
+│   │   ├── motion.rs       #   integer/half-pel/quarter-pel ME + refinement
+│   │   ├── encoder.rs      #   ProfileEncoder + block coding (908 lines)
+│   │   └── decoder.rs      #   ProfileDecoder + dec_plane
 │   ├── protocol.rs         # INIT message, .ascf container, seek index (312 lines)
 │   ├── quality.rs          # PSNR / SSIM metrics + QualityStats (638 lines)
 │   ├── queue.rs            # Playback queue: file/folder/playlist (192 lines)
@@ -82,8 +88,8 @@ asciline-rust/
 
 **`src/`:**
 - Purpose: the `asciline` library — all domain logic lives here; binaries must stay thin.
-- Contains: one flat module per concern (no nested module dirs). Module size signals importance: `profile.rs` (2491 lines) > `server.rs` (1284) > `quality.rs` > `codec.rs`.
-- Key files: `src/lib.rs` (registration + re-export point), `src/codec.rs` + `src/profile.rs` (both codecs).
+- Contains: flat single-word modules for most concerns; `src/profile/` is a directory module split by codec concern (aq/quant_dct/motion/encoder/decoder) with re-exports preserving the old public API. Size signals importance: encoder.rs (908) > quality.rs > server internals.
+- Key files: `src/lib.rs` (registration + re-export point), `src/codec.rs` + `src/profile/` (both codecs; profile is a dir module).
 
 **`src/bin/`:**
 - Purpose: CLI entry points declared as `[[bin]]` in `Cargo.toml` (`asciline-server`, `asciline-player`, `asciline-compile`, `asciline-render`).
@@ -131,7 +137,7 @@ asciline-rust/
 
 **Core Logic:**
 - Wire format & tags: `src/codec.rs` (constants `TAG_RAW…TAG_PROFILE_QPEL`, `KEYFRAME_INTERVAL = 48`, `MAX_DECOMPRESSED`).
-- Lossy codec internals (DCT basis, quant tables, motion search, AQ maps): all free functions in `src/profile.rs` (`qtables`, `dct_quant`, `enc_plane`, `dec_plane`, `refine_hpel/refine_qpel`).
+- Lossy codec internals live in `src/profile/` submodules: quant_dct.rs (`qtables`, DCT basis), motion.rs (`refine_hpel/refine_qpel`, sampling), aq.rs (AQ maps), encoder.rs (`dct_quant`, `enc_block/enc_plane`), decoder.rs (`dec_plane`). Shared helpers stay in mod.rs (`yuv_to_bgr`); cross-sibling access is pub(super).
 - Container/protocol: `src/protocol.rs` (`write_ascf_header`, `parse_ascf_header`, `AscfSeekIndex`, `init_message`, `calc_auto_dimensions`, `MAX_GRID_COLS/ROWS`).
 - Streaming pipeline: `src/server.rs` (`AppState`, `Pipeline`, `EncoderState`, `ws_handler`, `run_stream`).
 - Metrics: `src/quality.rs` (`psnr`, `ssim`, `rgb_vs_bgr`, `QualityStats`).

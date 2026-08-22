@@ -275,8 +275,7 @@ mod tests {
         let mut reader = FrameReader::new(&params, &pid).expect("spawn succeeds");
         let err = reader
             .read_frame()
-            .err()
-            .expect("empty input must surface as Err (ffmpeg died), not Ok(None)");
+            .expect_err("empty input must surface as Err (ffmpeg died), not Ok(None)");
         assert!(
             format!("{err:#}").contains("ffmpeg exited"),
             "error should name ffmpeg's exit status, got: {err:#}"
@@ -325,15 +324,10 @@ mod tests {
         let mut reader = FrameReader::new(&params, &pid).expect("spawn succeeds");
         let frame_bytes = (32 * 18 * 3) as usize;
         let mut frames = 0usize;
-        loop {
-            match reader.read_frame().expect("no errors on a healthy clip") {
-                Some(f) => {
-                    assert_eq!(f.len(), frame_bytes);
-                    frames += 1;
-                    assert!(frames < 1000, "runaway frame stream");
-                }
-                None => break,
-            }
+        while let Some(f) = reader.read_frame().expect("no errors on a healthy clip") {
+            assert_eq!(f.len(), frame_bytes);
+            frames += 1;
+            assert!(frames < 1000, "runaway frame stream");
         }
         assert!(
             (5..=20).contains(&frames),

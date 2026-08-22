@@ -366,11 +366,14 @@ fn main() -> Result<()> {
         let mut frame_index: u32 = 0;
         let mut bytes_written: u64 = 18;
         loop {
-            // A decoder death mid-clip must abort the compile with the reason,
-            // not silently truncate the .ascf at whatever frame it died on.
-            let rgb = reader
-                .read_frame()?
-                .context("video ended before all frames were decoded")?;
+            // Three-way contract: frames advance the clip, clean EOF ends it
+            // normally, and a decoder death aborts the whole compile with the
+            // reason instead of silently truncating the .ascf mid-stream.
+            let rgb = match reader.read_frame() {
+                Ok(Some(f)) => f,
+                Ok(None) => break,
+                Err(e) => return Err(e.context("video decode failed mid-compile")),
+            };
             let msg: Vec<u8> = if let Some(pen) = pe.as_mut() {
                 // RGB24 → BGR (profile expects BGR), then optional color quantization
                 let mut bgr = Vec::with_capacity(rgb.len());

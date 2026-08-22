@@ -836,7 +836,15 @@ async fn ws_handler(
     // work, so unbounded sockets are a resource-exhaustion vector. Try-acquire
     // (no queueing): overloaded connections get a 503 and can retry.
     let permit = match state.client_permits.clone().try_acquire_owned() {
-        Ok(p) => p,
+        Ok(p) => {
+            // Single-viewer leftover: /audio & /scrub resolve an omitted ?v=
+            // from the most recent stream's index. With >1 client connected,
+            // default lookups can serve the wrong video — say so once, loudly.
+            if state.max_clients - state.client_permits.available_permits() > 1 {
+                println!("[WARN] multiple clients connected: /audio & /scrub without ?v= follow the most recent stream — pass ?v=<index> explicitly");
+            }
+            p
+        }
         Err(_) => {
             tracing::warn!("ws connection limit reached (--max-clients)");
             return StatusCode::SERVICE_UNAVAILABLE.into_response();

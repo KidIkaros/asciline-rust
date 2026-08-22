@@ -103,6 +103,14 @@ connection/ffmpeg caps. Use `--token` (or the `ASCILINE_TOKEN` env var) and a
 TLS-terminating reverse proxy when exposing it beyond localhost — there is no
 built-in TLS.
 
+**Multi-viewer note:** `/ws` streams are fully independent (each client gets
+its own pipeline, up to `--max-clients`), but `/audio` and `/scrub*` resolve
+an *omitted* `?v=<index>` from the most recently started stream — a leftover
+single-viewer assumption from the original Python server. Two people watching
+different queue entries at once must therefore pass `?v=` explicitly; the
+bundled browser client (`web/app.js`) always does. The server logs a warning
+when it sees multiple simultaneous clients.
+
 For production: **[DEPLOYMENT.md](DEPLOYMENT.md)** covers systemd
 (`deploy/asciline.service`), Docker Compose (`deploy/docker-compose.yml`,
 with `.env.example`), a Caddy TLS proxy (`deploy/Caddyfile`), and capacity

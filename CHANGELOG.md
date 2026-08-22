@@ -6,6 +6,30 @@ follows [Keep a Changelog](https://keepachangelog.com/); versioning follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **Server no longer wedges when looped media disappears** — with `--loop`,
+  a queue whose every entry fails to open (files deleted / mount dropped
+  after startup) used to spin the probe loop forever at full speed, even
+  after the client disconnected, permanently leaking one `--max-clients`
+  slot. Now: a lap where nothing opened sends one error per entry, logs
+  `[LOOP] all videos failed to open`, and stops; laps that played something
+  keep looping as before; a gone client breaks immediately and releases its
+  slot. Regression-tested (`missing_video_loop_terminates`).
+- **ffmpeg death is an error, not silent EOF** — `FrameReader::read_frame`
+  mapped pipe errors and EOF to the same `None`, so ffmpeg crashing
+  mid-video looked like a normal end-of-file: the server advanced the
+  playlist without a word. It now returns a three-way result (frame /
+  clean EOF after exit 0 / `Err` naming the exit status); the server
+  forwards it as an `Error:` message to the client, `asciline-player`
+  reports it, and `asciline-compile` aborts instead of silently truncating
+  the `.ascf`.
+- **Multi-viewer `/audio`//`scrub` caveat documented and warned** — an
+  omitted `?v=` resolves against the most recently started stream (a
+  leftover single-viewer assumption). The bundled browser client always
+  sends `?v=`; third-party clients now get a runtime `[WARN]` when several
+  clients are connected, and the README documents the assumption.
+
 ### Added
 
 - **Rate control (`asciline-compile --target-size`, wire-compatible)** —

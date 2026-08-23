@@ -192,6 +192,7 @@ with `node experiments/check_profile_aq_vectors.js`.
 ```bash
 asciline-compile clip.mp4 --profile           # tag 7: --aq 2 + quarter-pel by default
 asciline-compile clip.mp4 --profile --aq 4    # 4-level AQ map (2 bits/block)
+asciline-compile clip.mp4 --profile --caq 2   # tag 8: + chroma AQ maps (U,V)
 asciline-compile clip.mp4 --profile --aq 0    # AQ off (still tag 7, quarter-pel)
 asciline-compile clip.mp4 --profile --no-qpel # tag 6, half-pel motion
 asciline-compile clip.mp4 --profile --no-hpel # tag 5, integer motion only
@@ -215,6 +216,18 @@ dB, so AQ is roughly **10% smaller at the same PSNR-Y** — it spends bits
 where the eye looks instead of uniformly. Without rate control the fixed-QF
 size grows (detail-dense footage more so); that is the honest trade-off, and
 `--aq 2` beat `--aq 4` on both size and quality in our measurements.
+
+**Chroma adaptive quantization (tag 8, `--caq 2`):** the colour analogue of
+`--aq` — each chroma plane (U, V) carries its own packed 2-level map derived
+from that plane's block variance, so colour-rich regions quantize finer while
+flat colour stays cheap. Luma output is bit-identical to tag 7. Measured at
+QF=70 (cols=240): PSNR-RGB +0.63 dB (BBB) and +0.36 dB (drone) at +6.2% /
++4.4% size — and at **equal PSNR-RGB** the plain tag-7 encoder needs ~QF≈76
+(~+10% size on BBB) to match what tag 8 delivers, making tag 8 ~4-6% more
+bit-efficient per unit of colour fidelity. Requires quarter-pel (tag 8 is
+defined as tag 7 + chroma AQ); decoded bit-exactly by `codec.js` — verify
+with `node experiments/check_profile_chroma_vectors.js`. Full matrix:
+`samples/profile_chroma_quality.txt`.
 
 **Rate control (`--target-size`, wire-compatible):** fixed-QF compiles are
 size roulette — the same QF lands at different sizes per clip. `--target-size`

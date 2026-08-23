@@ -15,7 +15,23 @@ retrying test-infra server start.
 
 ## [Unreleased]
 
+### Added
+
+- **Chroma adaptive quantization (tag 8, `--caq 2`)** — the colour analogue
+  of `--aq`: one packed 2-level map per chroma plane from its own block
+  variance. PSNR-RGB +0.63 dB (BBB) / +0.36 dB (drone) at QF=70; at equal
+  PSNR-RGB the plain tag-7 encoder needs ~+10% size to match, so tag 8 is
+  ~4-6% more bit-efficient per unit of colour fidelity. Opt-in; luma output
+  byte-identical to tag 7 without the flag; decoded bit-exactly by the
+  shipped browser decoder (95-frame differential in CI).
+
 ### Fixed
+
+- **Terminal player/renderer can play tag-8 (chroma AQ) files** — the
+  `.ascf` record router in both binaries only recognised profile tags 4-7,
+  so `asciline-player clip.ascf` / `asciline-render` failed with
+  "unknown codec tag 8" on chroma-AQ compiles. Caught by the new A/B
+  evidence script exercising the real binaries.
 
 - **Server no longer wedges when looped media disappears** — with `--loop`,
   a queue whose every entry fails to open (files deleted / mount dropped

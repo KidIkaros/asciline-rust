@@ -77,10 +77,9 @@ always prints the mean/min/max PSNR-Y + SSIM-Y + PSNR-RGB report.
    level count, so a 3-level mode is wire-compatible if we add `aq_levels=3`):
    - Edge-aware strength (x264 AQ mode 2) instead of variance-only; or
      variance thresholds tuned per content class (cartoon vs photo).
-   - Chroma AQ: today chroma always uses the base tables — the PSNR-RGB gap
-     vs PSNR-Y (e.g. 32.96 vs 39.52 dB on BBB QF=70) says color is the
-     binding constraint. A cheap chroma AQ map (2 levels) could close more
-     of that gap than another luma refinement.
+   - Chroma AQ: ✅ done as tag 8 (`--caq 2`, opt-in). Measured +0.63/+0.36 dB
+     PSNR-RGB at +6.2%/+4.4% size; equal-quality framing: ~4-6% more efficient
+     than raising tag-7's QF. See QUALITY_PLAN.md §3b + samples/profile_chroma_quality.txt.
 
 5. **RDO ladder tuning** — measured earlier: SATD-RDO was ~2.4% smaller at
    −0.06 dB (a size↔quality knob, stays off by default). Revisit only if a

@@ -20,7 +20,8 @@ use std::time::{Duration, Instant};
 
 use anyhow::{bail, Context, Result};
 use asciline::codec::{
-    CodecDecoder, MAX_DECOMPRESSED, TAG_PROFILE, TAG_PROFILE_AQ, TAG_PROFILE_HPEL, TAG_PROFILE_QPEL,
+    CodecDecoder, MAX_DECOMPRESSED, TAG_PROFILE, TAG_PROFILE_AQ, TAG_PROFILE_CAQ, TAG_PROFILE_HPEL,
+    TAG_PROFILE_QPEL,
 };
 use asciline::mapper::Mapper;
 use asciline::profile::ProfileDecoder;
@@ -390,7 +391,11 @@ fn play_ascf(path: &str, stop: &Arc<AtomicBool>, seek_secs: f64) -> Result<()> {
             let is_profile = msg.len() > 4
                 && matches!(
                     msg[4],
-                    TAG_PROFILE | TAG_PROFILE_AQ | TAG_PROFILE_HPEL | TAG_PROFILE_QPEL
+                    TAG_PROFILE
+                        | TAG_PROFILE_AQ
+                        | TAG_PROFILE_CAQ
+                        | TAG_PROFILE_HPEL
+                        | TAG_PROFILE_QPEL
                 );
             // Profile frames decode to BGR pixels; adaptive frames to cells.
             let (idx, frame) = if is_profile {

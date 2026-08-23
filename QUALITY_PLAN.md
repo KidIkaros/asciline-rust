@@ -125,6 +125,35 @@ half-pel/integer vector); the fixed-QF size growth is the rate-control-less
 trade-off, same as AQ. (The earlier 240-frame A/B at default fps measured
 the same shape: drone +0.09 dB at +8.4%.)
 
+### 3b. Chroma adaptive quantization — *done (tag 8, opt-in `--caq 2`)*
+
+**Implemented (tag 8 = quarter-pel profile + per-chroma-plane AQ):** the
+colour analogue of item 1. Each chroma plane (U, V) leads its payload with
+its own packed 2-level map, classified from that plane's block variance vs
+its median — the same deterministic scheme as the luma classifier, applied
+per-plane. Keyframe header is identical to tags 6/7 (the `aq_levels` byte
+describes luma; chroma maps are implied by the tag). Luma bitstream behavior
+is exactly tag 7; without `--caq` the compiler output is byte-identical
+(verified via `cmp` against a pre-change build on both pinned clips).
+Decoded bit-exactly by `web/codec.js` (95-frame differential,
+`check_profile_chroma_vectors.js`, wired into CI) and covered by 90
+deterministic fuzz seeds.
+
+**Measured (QF=70, cols=240, release build — `samples/profile_chroma_quality.txt`):**
+
+| source | tag-7 baseline | tag-8 (`--caq 2`) | Δ |
+|---|---:|---:|---:|
+| Big Buck Bunny 30fps | 472,221 B / RGB 32.96 dB | 501,355 B / RGB 33.59 dB | **+0.63 dB RGB** at +6.2% size |
+| Drone 60fps | 467,210 B / RGB 37.54 dB | 487,527 B / RGB 37.90 dB | **+0.36 dB RGB** at +4.4% size |
+
+PSNR-Y and SSIM-Y are unchanged to the reported precision — the feature
+spends entirely on colour. At the SAME QF that is a real size cost, but the
+equal-quality comparison is the fair one (same methodology as item 1): the
+plain tag-7 encoder needs ~QF≈76 (~520+ KB on BBB, i.e. ~+10%) to reach what
+tag 8 delivers at QF=70, so **tag 8 buys colour fidelity ~4-6% cheaper per
+byte**. Adopted as opt-in (like `--aq`, no default change); compose it with
+`--target-size` when a hard size cap matters more than the colour gain.
+
 ### 4. In-loop deblocking filter — *measured, rejected*
 
 - H.264's in-loop deblocker *"significantly reduce[s] the blocking artifacts

@@ -22,7 +22,8 @@ use std::time::Instant;
 
 use anyhow::{bail, Context, Result};
 use asciline::codec::{
-    CodecDecoder, MAX_DECOMPRESSED, TAG_PROFILE, TAG_PROFILE_AQ, TAG_PROFILE_HPEL, TAG_PROFILE_QPEL,
+    CodecDecoder, MAX_DECOMPRESSED, TAG_PROFILE, TAG_PROFILE_AQ, TAG_PROFILE_CAQ, TAG_PROFILE_HPEL,
+    TAG_PROFILE_QPEL,
 };
 use asciline::profile::ProfileDecoder;
 use asciline::protocol::{parse_ascf_header, AscfSeekIndex, ASCF_MAGIC_V2};
@@ -197,7 +198,11 @@ fn main() -> Result<()> {
         } else if msg.len() >= 5
             && matches!(
                 msg[4],
-                TAG_PROFILE | TAG_PROFILE_AQ | TAG_PROFILE_HPEL | TAG_PROFILE_QPEL
+                TAG_PROFILE
+                    | TAG_PROFILE_AQ
+                    | TAG_PROFILE_CAQ
+                    | TAG_PROFILE_HPEL
+                    | TAG_PROFILE_QPEL
             )
         {
             pdec.decode(&msg)?.1

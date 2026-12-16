@@ -47,6 +47,11 @@ struct Args {
     webcam_device: u32,
     #[arg(long, default_value_t = 30)]
     webcam_fps: u32,
+
+    /// Decode backend: ffmpeg pipe (default) or in-process nanocodec
+    /// (MP4-H.264 / IVF; requires the nanocodec-decoder cargo feature).
+    #[arg(long, default_value = "ffmpeg")]
+    decoder: String,
     #[arg(long)]
     no_mirror: bool,
 
@@ -276,6 +281,8 @@ fn main() -> Result<()> {
         None => None,
     };
 
+    let backend = asciline::video::DecoderBackend::parse(&args.decoder)?;
+
     let state = AppState {
         queue,
         current_index: Arc::new(AtomicUsize::new(0)),
@@ -284,6 +291,7 @@ fn main() -> Result<()> {
         tolerance,
         thumbnails: !args.no_thumbnails,
         fps_override: args.fps,
+        backend,
         web_dir,
         scrub_cache: Arc::new(Mutex::new(std::collections::HashMap::new())),
         client_permits: Arc::new(tokio::sync::Semaphore::new(args.max_clients.max(1))),

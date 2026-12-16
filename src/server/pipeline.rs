@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 use crate::codec::CodecEncoder;
 use crate::filters;
 use crate::mapper::{Mapper, Palette};
-use crate::video::{FrameReader, SourceParams};
+use crate::video::{DecoderBackend, FrameReader, SourceParams};
 
 /// Measurement-only per-frame latency logger (`--latency-log <path>`).
 ///
@@ -322,6 +322,8 @@ pub(super) struct PipelineConfig {
     pub(super) pixel: bool,
     pub(super) adaptive: bool,
     pub(super) tolerance: u32,
+    /// Decode backend for this stream's frame source (`--decoder`).
+    pub(super) backend: DecoderBackend,
 }
 
 /// Decode thread + encoder state, owned by the async stream task.
@@ -347,6 +349,7 @@ impl Pipeline {
             target_fps: cfg.target_fps,
             seek_secs: cfg.seek_secs,
             mirror: cfg.mirror,
+            backend: cfg.backend,
         };
         let reader = std::thread::spawn(move || {
             // FrameReader::new publishes the ffmpeg PID before any blocking read,

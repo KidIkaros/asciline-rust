@@ -1,0 +1,164 @@
+# VP9 Fast: the speed point (docs/PROCEDURES.md "Preset roles"). Bars
+# (coordinator, 2026-11-09): CPU <= ~1.4x our HEVC Fast on the Jetson, and
+# J_real vs our HEVC Fast with no class guard failing; judged at Fast's k 0.6.
+#
+# Smaller inter transforms only for locally concentrated residual (HEVC's
+# inter_tu_split_spread): crowd 720p q230, Jetson -7.2% / x86 -3.9% CPU;
+# J_real TRAIN quality vs Default +1.6% full / +1.2% low (proxy-6).
+# HEVC Fast's sub-pel gates (seed variance 0.05 lambdas, move biases 1.1)
+# and the quarter-sample stage only after a half-sample move: with the
+# spread gate off, Jetson about -6%, x86 -7.3% CPU; quality vs Default
+# (proxy-4) +3.4% full / +2.5% low, pan worst.
+# Since 2026-11-21 the seed gate also gates the bilinear ranking's winner
+# refinement on the light frames (fast-decision, docs/handoff/fast-decision.md):
+# Jetson cycles -1.55%, x86 -1.72%; pool L3 J -0.69% [-0.81, -0.57] at k 0.6
+# (quality +0.3%), final-check quality +0.34% [+0.22, +0.44], no guards.
+# 32x32 transforms code only their low 16x16 frequencies (encoder-side
+# forward approximation; NEON computes only those): crowd 720p q230 Jetson
+# -3.9%, x86 +1.6% (full forward then zeroed there), weighted -2.1%; J_real
+# TRAIN quality vs Default +0.2% full / +0.3% low (proxy-6, no guards),
+# J at Fast's k 0.6 about -1.0%.
+nonbase.vp9.partial_forward = 1
+# Inter blocks whose largest transform codes at most 4 levels skip the
+# smaller transform sizes: Jetson -9.4%, x86 -7.4% (weighted -8.7%); J_real
+# full TRAIN at k 0.6 BETTER, -4.9% (quality +0.6% full / +0.1% low, no
+# guards); long GOP (one key, 300 frames, crowd and pan at 400 kbps) holds
+# its trend.
+# Trellis quantisation is a Default quality arm (J_real quality -1.3% for
+# +6.4% host / +11.2% Jetson P-frame CPU); Fast keeps the plain quantiser.
+quant.trellis = 0
+# Fast keeps Default's start-up QP cadence (base boost 4) and cadence motion
+# gate: proxy-6 J_real (k 0.6) vs both off BETTER -1.3%, no guard, pulse
+# -0.02 dB; CPU-neutral (docs/handoff/vvc.md, qp-cascade).
+# Default's key-frame trellis, unshaved levels, ungated P-frame intra and
+# fine-quantizer small blocks are quality arms; Fast keeps the cheaper
+# engine values.
+quant.trellis_key = 0
+nonbase.vp9.shave_gap = 8
+# Tuned jointly (eval/nceval/tune_pool.py, study vp9-vp9-fast-eq2-2026-11-11,
+# trial #92, equal x86 CPU at most): a speed/quality trade at the Fast weight
+# (k 0.6). Study L3 J_real -0.71% [-0.96, -0.45] with x86 -1.4%, Jetson
+# cycles -2.2%. Re-checked at head 5911b553 on the study's rotation: quality
+# alone +0.46% [+0.22, +0.73] on the 79 disjoint L3 clips (L2 ladder +0.49%),
+# no guard; x86 -1.7% at head, so J_real about -0.7%. Long-horizon guard (it
+# moves the QP cadence 1.4 -> 1.3 and AQ): 3-clip J -0.24%, all z < 1,
+# static key pulse -1.37 dB. (Earlier: QP cadence 1.4, J_real TRAIN -1.9%.)
+nonbase.vp9.inter_tx_split_spread = 1.531264569929075
+vp9.inter_rounding_divisor = 4.501006167285609
+nonbase.vp9.tx_search_min_levels = 5
+nonbase.vp9.lambda_per_step_squared = 0.09828267012310973
+vp9.keyframe_step_permille = 277.3997809563062
+# Pinned before VP9 Default's CPU cut (2026-11-14, study vp9-default-speed trial #23).
+quant.trellis_lambda_scale = 1
+vp9.filter_level_scale = 1
+# The Default's non-base intra (2026-11-20 ladder spacing): intra blocks of
+# non-base frames DC only, choosing intra by the cheap mode estimate
+# (nonbase.vp9.intra_mode_estimate / inter_intra_dc_only 1, as the Default).
+# x86 instructions -2.1% (callgrind, key every 10 s); pool L1 (draw
+# 2026-11-20, k 0.6) quality -0.35%, J -1.60; L3 (108 clips) J -2.20%
+# [-2.63, -1.91] BETTER; final-check (33 clips, 600 f) quality -0.51%
+# [-0.84, -0.08] BETTER, no guard.
+nonbase.vp9.intra_mode_estimate = 1
+nonbase.vp9.inter_intra_dc_only = 1
+# The VP9 Default's key rate set (the engine's key-period ceiling and pre-key quiet, key still
+# boost 6) is inherited since 2026-12-02: local screen (nceval.quick --local --unify, draw
+# 2026-12-02, 62 clips, k 0.173) dJ -0.41 %, dCPU +1.57 %, score -0.14 [-0.42, +0.12].
+# The Default's unified reference plan (the second reference on high-quality frames), replayed
+# 2026-11-29 through the timed front gate (614de0397; docs/analysis/remediation-2026-11-28.md
+# "VP9 replay chain"): dev screen at k 0.173, J -0.69 %, CPU +1.53 % (c8i) / +1.04 % (c8g),
+# score -0.42 / -0.51, IMPROVES THE FRONT.
+# It is the VP9 default: no pin.
+# The engine's depth removal before 2026-11-15, pinned so this preset's
+# streams do not move with the engine default.
+
+# Superseded 2026-12-09 by the shared light rule at the end of this file (uniform settings);
+# the record below, the overlay off measured better here, is its known cost for the pool judgement.
+# Effort: every superblock of every frame takes the regular settings since 2026-12-03 (the
+# light overlay, effort.regular_fraction 0 with its light.* settings on non-base frames, is
+# gone; the rung inherits the engine's 1). Local screens (nceval.quick --local, draw 2026-12-03,
+# 63 clips, k 0.173): alone, before the split selector ran here, dJ -3.37 %, dCPU +8.08 %, score
+# -1.97 [-2.64, -1.55]; with quant.rd_trim_block 1 on the selector state, on quiet cores, dJ
+# -2.92 %, dCPU +9.43 %, score -1.29 [-2.13, -0.76] (CPU check: time +4.67 %, instructions
+# +6.71 %, gap 2.03; the verdict holds under either, worse reading per clip -1.09, upper bound
+# -0.53). The rung is about 9 % slower for it: from the benchmark front file (137.8 against
+# medium's 80.3 Mpx/CPU-s) fast stays about 1.57x medium's speed (was 1.72x). The history of
+# the retired overlay:
+# Effort by frame role, "base-only" (2026-11-17, docs/analysis/zen5-fixed-qp-goal.md
+# "Base-only on the other codecs"): keys and base frames code with the
+# Default's per-block tools (below); non-base frames keep Fast's, the
+# `light.*` / `nonbase.*` values above (same values as before). Frame-level
+# settings (rounding, chroma offsets, loop filter, key step) stay Fast's.
+# (decision.codec_subpel_seed_lambdas: inherited since 2026-12-03, no pin.)
+decision.intra_gate_variance = 6.857
+decision.subpel_fractional_bias = 1
+decision.subpel_move_bias = 1
+decision.subpel_move_bias_nonzero = 1
+decision.subpel_quarter_needs_half_move = 0
+# Pinned before the Default's coarser fixed-QP key under camera motion (2026-11-19,
+# docs/handoff/rd-depth.md): not screened for this preset.
+rate.fixed_qp_moving_key = 0
+# Not screened with the Default's coded-cost key intra modes (2026-11-19).
+vp9.intra_rd_candidates = 1
+
+# Not screened with the Default's exact ranking and winner walk (2026-11-20).
+vp9.exact_ranking = 0
+# The bilinear ranking's skip shortcut (`decision.skip_no_refine_lambdas`)
+# became live when VP9 gained its skip vector (NEARESTMV, 2026-11-20);
+# pinned off, as before, until screened on this rung.
+decision.skip_no_refine_lambdas = 0
+# Where light frames skip the quarter stage
+# (`light.decision.subpel_quarter_needs_half_move`), the half stage's costs
+# predict the quarter step and one probe confirms it
+# (`decision.subpel_quarter_predict`, docs/analysis/literature-ideas-2026-11-21.md
+# §4): fixed QP J -0.95 % of the full quarter stage's -0.98 %; whole-encode
+# cycles Graviton3 +0.38 %, Graviton4 +0.66 %, Zen 5 +0.50 % (aws_cpu_ab);
+# L3 J -0.05 % [-0.21, +0.09], final-check -0.77 % [-1.06, -0.40] at dCPU
+# +0.78 %, about -0.21 / -0.93 % at the cloud dCPU +0.51 % (k 0.6).
+decision.subpel_quarter_predict = 1
+
+# The zero-trial split selector (planner.split_selector, engine default 1) runs here since
+# 2026-12-03: local screen (nceval.quick --local --unify, draw 2026-12-02, 62 clips, k 0.173)
+# dJ -2.35 %, dCPU +3.01 %, score -1.83 [-2.40, -1.37].
+
+# The trellis's cheap substitute (`quant.rd_trim`, docs/handoff/cheap-rdoq.md): the
+# shared trailing-±1 rule, key frames too. nceval.train (68711f7f46, base f953cd97d,
+# draw 2026-11-21, k 0.6): L3 J -1.26 % [-1.64, -0.87] n=108 (rate-ceiling note: 0.44 %
+# mean over target against the anchor's 0.19 %), final check J -0.87 % [-1.50, -0.63]
+# n=34; cycles -0.4 / -0.4 / -0.6 % (Graviton 3 / 4, Zen 5). The trellis here: fixed QP
+# J -2.0 % at +11-16 % cycles; this rule -1.1 %.
+quant.rd_trim = 1
+# The whole-block rule too, as veryfast and faster (screened with the regular settings above;
+# alone, 63 clips: dJ -0.23 %, dCPU +0.54 %, score -0.14 [-0.59, +0.20]).
+quant.rd_trim_block = 1
+quant.rd_trim_key = 1
+
+# The zero-vector gates' superblock average (analysis.zero_gate_cell, engine
+# default 0 since the 2026-11-22 bundle): not screened on this rung.
+analysis.zero_gate_cell = 64
+# Pinned before medium's fixed-QP cadence (period 8, base boost 4, no
+# start-up cadence; 2026-11-22): screened on medium, slow and slower only.
+rate.cadence_period = 4
+rate.cadence_startup_period = 8
+
+# The per-quadrant motion search (VP9 medium to slower, 2026-12-02) stays off
+# until this preset is screened (docs/handoff/hierarchical-p.md "Quadrant search").
+analysis.quadrant_min_sad_per_pixel = 0
+
+# Light superblocks (`effort_class.rs`), one rule for every codec (uniform settings, owner
+# order 2026-12-09): on non-base frames every superblock takes the light settings below, from
+# veryfast up to fast. They were AV1 veryfast/faster, AV2 faster and HEVC fast's own
+# (each with its own values and fractions); the shared values are those most of them set.
+effort.regular_fraction = 0
+effort.light_nonbase_only = 1
+light.decision.refine_cheap_vector = 0
+light.decision.seed_refine_ratio = 0
+light.decision.codec_fullpel_probe = 0
+light.planner.depth_removal_min_quantizer = 0
+
+# Cheap non-base frames, one rule for every codec (uniform settings, owner order 2026-12-09):
+# half-sample vectors, the narrow search window and no intra trial below the variance gate,
+# from veryfast up to fast (H.264's veryfast..fast set, adopted 2026-12-02 on 62 clips; VP9
+# veryfast's window).
+nonbase.decision.subpel_half_only = 1
+nonbase.analysis.window_half_width = 1
+nonbase.decision.intra_gate_variance = 1024

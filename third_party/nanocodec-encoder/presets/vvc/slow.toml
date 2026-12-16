@@ -1,0 +1,74 @@
+# VVC slow (`--preset slow`): the Default plus the RD partition search with its
+# context gate (`nc_encoder` `rd_split.rs`, `depth_context.rs`;
+# docs/handoff/rd-split-gate.md): inter nodes decided by coding the plan's
+# alternative where the neighbours' and co-located leaf sizes suggest it.
+# Deeper splits ungated (planner.rd_split_deepen_context 3): VVC's D -1 gate
+# lost 1.2 J for 7 points of CPU.
+# The rung between medium and slower on VVC's front (docs/handoff/presets.md
+# "The ladder"). Against medium, preset-ladder 2026-11-21 (16a104a1b): whole-encode
+# fps 79.5 -> 58.9 (1.35x the time) (combined: Graviton 3/4 and Zen 5, log-equal ARM/x86, 720p CBR 600,
+# 4 quick clips); final check (34 clips, 600 f, keys every 10 s, draw 2026-11-21)
+# J -3.71 % [-4.43, -3.15]; the long-window key-pulse guard
+# at +0.52 dB against 0.50 passed on judgement (better P frames read as a pulse,
+# 0/34 clips worse in rd-gate's train).
+# rd-gate train (k 0.1): L3 J -0.86 % [-1.11, -0.61] n108, final check -4.32 %
+# [-5.29, -3.25] n34.
+planner.rd_split = 1
+planner.rd_split_context = 1
+planner.rd_split_deepen_context = 3
+# The Default's filter-search effort by usage (filter.usage_quiet_share, 2026-11-21)
+# is not screened here.
+filter.usage_quiet_share = 0
+
+# G2 motion / sub-pel exit shifts: VVC medium's (DEFAULT_PARAMS, 2026-11-23)
+# pinned off here, not screened on this rung.
+analysis.window_exit_shift_bias = 0
+analysis.window_exit_shift_lambda = 0
+analysis.window_exit_shift_noise = 0
+analysis.window_exit_shift_nonbase = 0
+analysis.zero_gate_shift_bias = 0
+analysis.zero_gate_shift_lambda = 0
+analysis.zero_gate_shift_neighbour_mv = 0
+analysis.zero_gate_shift_noise = 0
+analysis.zero_gate_shift_nonbase = 0
+decision.skip_no_refine_shift_bias = 0
+decision.skip_no_refine_shift_lambda = 0
+decision.skip_no_refine_shift_noise = 0
+decision.skip_no_refine_shift_nonbase = 0
+decision.subpel_seed_shift_bias = 0
+decision.subpel_seed_shift_lambda = 0
+decision.subpel_seed_shift_noise = 0
+decision.subpel_seed_shift_nonbase = 0
+decision.subpel_seed_shift_size = 0
+decision.subpel_seed_shift_zero_mv = 0
+
+# The stillness-adaptive key cap at VVC's DEFAULT_PARAMS value (0.7, still 1.0; the first key
+# keeps 0.8, above) passes here under the key-frame allowance (2026-11-29 replay chain, timed
+# dev screen, c8i / c8g):
+# score +0.23 / +0.24 (dJ +0.27 %, dCPU -0.39 / -0.27 %; 0.4 scored +0.52 / +0.55).
+
+# Psychovisual quantisation (c2d47c6f5, bc65f21c4): the CSF-weighted trellis (`quant.trellis_csf`)
+# and the spatial-activity λ map (`decision.ssim_rd_strength`). Timed dev screen on this rung's
+# accepted state (2026-11-29 replay chain, c8i / c8g): dJ -2.01 %, dCPU +6.26 / +5.85 %, score -1.33 [-2.38, -0.46] / -1.38 [-2.44, -0.49].
+# It fails at medium (+1.09 / +1.01) and faster (+0.43 / +0.43): on from slow down.
+quant.trellis_csf = 0.5
+decision.ssim_rd_strength = 0.5
+
+# decision.early_skip (on at fast and medium, c8i screens 2026-12-04) is off here: its fast
+# loop is worse (2026-12-04, 16 clips, instructions: dJ +0.41 %, -3.05 %, score +0.08).
+decision.early_skip = 0
+
+# The predictive analysis search in its always-walk form (nc-analysis motion/predict.rs:
+# the coarse walk on every superblock, a radius-2 descent of up to 3 rings, steps scaled by
+# the reference distance), on from slow to the slowest rung by the owner's decision
+# (2026-12-04, unscreened: "turn it on for all relevant 'slower ends' with no screen";
+# revert on the next screen or history point if it loses). Whole pool 2026-12-04 at H.264
+# slow/slower, HEVC veryslow, AV1 slow/slower: dJ -0.18 to -0.25 %, bodycam -2.5 to -3.9 %,
+# worst clips +1.0 to +4.0 %; unmeasured for VVC
+# (docs/handoff/fast-analysis.md "Predictive search").
+analysis.predict = 1
+analysis.predict_trigger = 0
+analysis.predict_floor_per_sample = 0
+analysis.predict_radius = 2
+analysis.predict_steps = 3
+analysis.predict_distance_scale = 1

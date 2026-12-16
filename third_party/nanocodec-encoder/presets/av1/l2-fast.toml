@@ -1,0 +1,138 @@
+# AV1 SVC Fast: av1-svc's two spatial layers (L2T1, 720p30 over a 360p30 base)
+# at AV1 Fast's coding levers, plus two SVC-only speed levers: the base
+# layer's source by the 2x2 mean (`spatial.base_box_downscale`) and a bilinear
+# search proxy of the upscaled base (`spatial.proxy_bilinear`). Target: at or
+# above libaom svc_encoder_rtc rt 10's speed, far ahead of it on BD-J
+# (docs/results/svc-chart.md). Screened on 5 chart clips (one per class, 150
+# frames, the SVC chart's rungs), BD-J of operating point 0 vs x264 medium:
+# av1-svc -38.5%; Fast levers -31.6%; + bilinear proxy -31.5%; + box
+# downscale -31.4% (both levers free in quality). Callgrind, crowd_mot17_09,
+# 60 frames, 600 kbps: 174 -> 126 -> 122 -> 106 M instructions per frame.
+# AV1 Faster's levers cost far more here than single-layer (-22.0%).
+decision.subpel_move_bias = 1.1
+decision.subpel_move_bias_nonzero = 1.1
+decision.subpel_fractional_bias = 1.1
+decision.refine_cheap_vector = 0
+av1.inter_tx_split = 0
+av1.pre_tx_luma_dominant = 1
+av1.pre_tx_skip = 1
+av1.pre_tx_skip_model = 0
+av1.pre_tx_skip_energy = 30
+av1.pre_tx_skip_rd = 100
+av1.pre_tx_skip_score = 70
+av1.residual_rd_max_mv = 8
+av1.transform_rd_gain_scale = 1.25
+av1.transform_rd_skip = 2
+av1.transform_rd_skip_chroma = 1
+av1.transform_rd_uv_max_noise_sigma = 0.5
+decision.codec_subpel_seed_lambdas = 0.1
+decision.subpel_walk = 2
+decision.subpel_walk_max_noise_sigma = 0.5
+decision.codec_fullpel_probe = 1
+decision.codec_fullpel_probe_min_lambdas = 0.0094
+av1.cdef_per_superblock = 1
+av1.cdef_local_strong_luma = 1
+av1.cdef_local_strong_primary = 15
+av1.cdef_local_noise_full_search_sigma = 0.5
+av1.cdef_local_strong_model_scale = 3
+av1.loop_filter = 0
+planner.depth_removal_min_quantizer = 0
+quant.trellis = 0
+av1.keyframe_directional = 0
+av1.keyframe_angle_deltas = 0
+av1.keyframe_filter_intra = 0
+decision.intra_directional = 0
+av1.inter_intra_search = 0
+av1.partial_forward = 2
+av1.inter_rounding_q7 = 41
+spatial.layers = 2
+spatial.base_scale = 0.5
+spatial.base_rate_share = 0.35
+spatial.inter_layer = 1
+spatial.enhancement_interval = 1
+av1.compound = 1
+spatial.proxy_bilinear = 1
+spatial.base_box_downscale = 1
+# The engine's depth removal before 2026-11-15, pinned so this preset's
+# streams do not move with the engine default.
+planner.depth_removal_th_32_16 = 25
+planner.depth_removal_th_16_8 = 50
+
+# The AV1 Default's 2026-11-16 bundle (79d53ba8b: no exact-rank margin, CDEF
+# searched on every row, key-frame CfL) was measured on the Default only;
+# pinned to the values this preset was screened with, so its streams do not
+# move with the Default (key CfL alone was +45-52 % of a lowlight key frame).
+decision.exact_rank_margin = 1.1
+av1.cdef_search_row_step = 4
+av1.keyframe_cfl = 0
+# Pinned before the Default's coarser fixed-QP key under camera motion (2026-11-19,
+# docs/handoff/rd-depth.md): not screened for this preset.
+rate.fixed_qp_moving_key = 0
+# The reuse term's key offsets unless the buffer bounds the key became the
+# engine default (2026-11-21, docs/handoff/rate-control.md "Reuse offsets on
+# keys"): not screened for SVC; AV1 L3 Medium's starved-key recovery
+# (static_recovery) fell 0.2 dB outside its bound with it.
+persist.reuse_keys = 1
+
+# The Default's zero-trial split selector (planner.split_selector) stays off
+# here until screened on this rung (docs/handoff/planner-selector.md).
+planner.split_selector = 0
+# Medium's key RD search (2026-11-21) and key trellis (2026-11-22) were screened on
+# medium only.
+planner.key_rd_split = 0
+quant.trellis_key = 0
+# The inter-chroma skip's zero-residual veto (Default since 2026-11-22) is
+# not screened on this rung yet: off, as before.
+av1.chroma_skip_zero_scale = 0
+
+# The zero-vector gates' superblock average (analysis.zero_gate_cell, engine
+# default 0 since the 2026-11-22 bundle): not screened on this rung.
+analysis.zero_gate_cell = 64
+# Pinned before medium's fixed-QP cadence (period 8, base boost 4, no
+# start-up cadence; 2026-11-22): screened on medium, slow and slower only.
+rate.cadence_period = 4
+rate.cadence_startup_period = 8
+# The Default's 2026-11-29 monotone-ladder replays (key-frame intra bundle, key CDEF, leaf
+# penalty, delta_q_res, cadence depth) not screened on this layered rung: the 11-23 values.
+av1.keyframe_tx_type_search = 0
+av1.keyframe_chroma_modes = 0
+av1.restoration = 0
+av1.restoration_luma_taps = 7
+av1.cdef_key_sets = 0
+av1.delta_q_res = 0
+# The Default's 8x8 floor with its motion-gain gate (salvage-review-2026-11-29): screened at
+# medium and slower only; this rung keeps the plain 16x16 floor.
+planner.inter_min_log2 = 4
+planner.fine_floor_bias = 0
+planner.fine_floor_motion_gain = 0
+planner.fine_floor_camera = 0
+
+# Switchable interpolation filters are on from medium to the slow end (AV1 DEFAULT_PARAMS,
+# screens 2026-12-01: faster DOES NOT IMPROVE, score +0.45 / +0.62); this rung codes regular only.
+av1.interp_switchable = 0
+# The per-quadrant motion search (AV1 medium to slower, 2026-12-02) stays off
+# until this preset is screened (docs/handoff/hierarchical-p.md "Quadrant search").
+analysis.quadrant_min_sad_per_pixel = 0
+
+# Layer propagation (the AV1 Default's flat-stream form, layer_propagation.rs) stays off here:
+# unscreened at this rung (docs/handoff/static-detect.md "Layer propagation from the coded frames").
+layers.propagation = 0
+
+# Light superblocks (`effort_class.rs`), one rule for every codec (uniform settings, owner
+# order 2026-12-09): on non-base frames every superblock takes the light settings below, from
+# veryfast up to fast. They were AV1 veryfast/faster, AV2 faster and HEVC fast's own
+# (each with its own values and fractions); the shared values are those most of them set.
+effort.regular_fraction = 0
+effort.light_nonbase_only = 1
+light.decision.refine_cheap_vector = 0
+light.decision.seed_refine_ratio = 0
+light.decision.codec_fullpel_probe = 0
+light.planner.depth_removal_min_quantizer = 0
+
+# Cheap non-base frames, one rule for every codec (uniform settings, owner order 2026-12-09):
+# half-sample vectors, the narrow search window and no intra trial below the variance gate,
+# from veryfast up to fast (H.264's veryfast..fast set, adopted 2026-12-02 on 62 clips; VP9
+# veryfast's window).
+nonbase.decision.subpel_half_only = 1
+nonbase.analysis.window_half_width = 1
+nonbase.decision.intra_gate_variance = 1024

@@ -1,0 +1,151 @@
+# VVC veryslow (`--preset veryslow`; `slow` until 2026-11-21, then `slower`): the
+# shared bundle of the slowest rung (presets/slowest.toml,
+# applied first: the second reference with the full decision) plus VVC's
+# levers. Re-picked 2026-11-20 (docs/handoff/presets.md "Slow presets"):
+# everything heavy on at once, then cut back by component cost. Alone on the
+# Default (fixed QP J, 24 clips / x86 callgrind P instructions): the P-frame
+# intra search widened -1.4% / +27%, the second reference -1.1% / +20%, the
+# winner walk -0.8% / +7%, 8x8 inter CUs with shape RD -0.6% / +20% (-0.8%
+# inside the bundle), exact forward transforms -0.3% / +7%, the sub-sample
+# gates off -0.3% / +5%. Left out: whole-CU pricing (-0.7 J in the bundle
+# for +87 points), SAO band offsets, the ALF statistics on every row and
+# picture (-0.4% alone at +39%), MTS (0.0% at +79%), ISP on P pictures (no gain), dependent
+# quantisation (+6.6%, worse), binary and ternary splits (+4.6%, worse).
+# Affine is refused beside the second reference.
+#
+# The RD partition search (2026-11-21, docs/handoff/vvc.md "RD-checked
+# partition search"): each inter node decided by coding the leaf and the
+# quad split one level either side of the plan. Fixed QP J (24 clips) -9.1%
+# at +99% P instructions against this Slow without it. With binary and
+# ternary splits searched too, -10.7% at +283%; pruned to the knee (shapes at
+# planned leaves where motion separates the parts) -8.0% at +147%: the
+# quadtree search alone is the better point.
+#
+# The winner walk: three quarter-sample moves along the row and column.
+decision.winner_walk_steps = 3
+# The sub-sample search: no seed gates, the coordinate walk.
+decision.codec_subpel_seed_lambdas = 0
+decision.skip_no_refine_lambdas = 0
+decision.refine_cheap_min_lambdas = 0
+decision.subpel_walk = 1
+# P-frame intra: the full angular search (no coarse shortlist), chroma
+# directions searched, ISP's runner-up tried, more directions costed, and
+# the DC intra gate lower.
+vvc.coarse_inter_intra = 0
+vvc.chroma_search_inter = 1
+vvc.isp_modes = 2
+vvc.angular_candidates = 8
+vvc.rd_candidates = 8
+vvc.inter_angular_candidates = 8
+decision.intra_gate_variance = 16
+# Exact forward transforms and the exact pre-transform zero bound.
+vvc.fast_forward = 0
+vvc.pre_transform_zero_scale = 1
+# 8x8 inter CUs, rectangular shapes confirmed by coded cost.
+# Inherited from the engine and codec defaults since 2026-12-03: no pin.
+# Non-monotone: planner.fine_floor_bias, planner.fine_floor_motion_gain, planner.fine_floor_camera
+# (the gate on at medium and slow, off here): this rung codes 8x8 inter CUs on every superblock,
+# the ungated, stronger form of the same feature, so the 8x8 share is monotone along the ladder;
+# gating an 8x8 rung only takes 8x8 away (11-23, gff-fine-floor-carry: HEVC veryslow +0.65 % J).
+planner.fine_floor_bias = 0
+planner.fine_floor_motion_gain = 0
+planner.fine_floor_camera = 0
+planner.rect_rd = 1
+# The Default's final decision stage at the engine's margin (0.1 λ per
+# sample) and no winner limit (k 0: the Default's 0.03 / 1 λ gave fixed QP
+# -0.7 %, this -1.2 % [-1.7, -0.8], quick draw fixedqp-2026-11-21, n 24,
+# against the stage off). final-check (34 clips, 600 f, CBR ladder, against
+# 99e9e7fb6) J -0.97 % [-1.27, -0.78] BETTER, no guard.
+decision.final_margin_lambdas = 0.1
+decision.final_max_winner_lambdas = 0
+# The RD partition search, quadtree only. Withdrawn for a reconstruction
+# mismatch on still content (623342262) and back once the node trials
+# snapshot the block-QP map (a66836ad7): re-measured, fixed QP J -8.9% alone
+# and -10.0% [-10.8, -9.3] with the final stage against neither (24 clips).
+planner.rd_split = 1
+# SAO types searched on every picture from every row's statistics (Default:
+# every 4th picture and row). Fixed QP (24 clips) J -0.4% [-0.6, -0.3] at
+# +2.8% P instructions; quick (k 0) L1 -0.92% [-1.31, -0.55], probe -0.52%;
+# nceval.train on the RD-partition Slow (4c0e7b9e9): L3 (n 108) -0.59%
+# [-1.00, -0.19] BETTER, final-check (n 34, 600 f) -0.63% [-0.87, -0.20]
+# BETTER (docs/analysis/unused-tools-2026-11-21.md).
+vvc.sao_search_interval = 1
+vvc.sao_stats_row_step = 1
+
+# The zero-trial split selector (planner.split_selector, engine default 1) is still pinned off
+# here: fast loop 2026-12-02 (12 DEV clips, instructions; its adoption screen is pending)
+# dJ -0.14 %, instructions -3.60 %, score -0.44 [-0.86, -0.06].
+planner.split_selector = 0
+# Every row on non-base pictures too (the Default's non-base value is 4).
+nonbase.vvc.sao_stats_row_step = 1
+# The Default's filter-search effort by usage (filter.usage_quiet_share, 2026-11-21)
+# is not screened here.
+filter.usage_quiet_share = 0
+
+# Layer propagation (the codec Default's flat-stream form, docs/handoff/temporal-lambda.md)
+# stays off here: nceval.train (k 0) L3 -0.24 % [-0.85, +0.34] AMBIGUOUS, final-check -0.29 % [-0.67, +0.02]: ejected.
+layers.propagation = 0
+# Key frames: VVC slower's key RD search (1.5 gate, two levels each way) and periodic keys 3
+# QP units finer. With the search pinned off this rung coded cheaper, worse keys than medium
+# (key ladder inverted). nceval.train against 038043e0f (draw 2026-11-22, idea key-search-on-
+# rungs-above-medium): L3 J -1.27% [-2.11, -0.46], final check (600 f) -1.23% [-1.64, -0.80],
+# no guard. One-frame key BD-J -10.9 %.
+planner.key_rd_split = 1
+planner.key_rd_margin = 1.5
+planner.key_rd_deeper = 2
+planner.key_rd_shallower = 2
+
+# G2 motion / sub-pel exit shifts: VVC medium's (DEFAULT_PARAMS, 2026-11-23)
+# pinned off here, not screened on this rung.
+analysis.window_exit_shift_bias = 0
+analysis.window_exit_shift_lambda = 0
+analysis.window_exit_shift_noise = 0
+analysis.window_exit_shift_nonbase = 0
+analysis.zero_gate_shift_bias = 0
+analysis.zero_gate_shift_lambda = 0
+analysis.zero_gate_shift_neighbour_mv = 0
+analysis.zero_gate_shift_noise = 0
+analysis.zero_gate_shift_nonbase = 0
+decision.skip_no_refine_shift_bias = 0
+decision.skip_no_refine_shift_lambda = 0
+decision.skip_no_refine_shift_noise = 0
+decision.skip_no_refine_shift_nonbase = 0
+decision.subpel_seed_shift_bias = 0
+decision.subpel_seed_shift_lambda = 0
+decision.subpel_seed_shift_noise = 0
+decision.subpel_seed_shift_nonbase = 0
+decision.subpel_seed_shift_size = 0
+decision.subpel_seed_shift_zero_mv = 0
+
+# The stillness-adaptive key cap at VVC's DEFAULT_PARAMS value (0.7, still 1.0; the first key
+# keeps 0.8, above) passes here under the key-frame allowance (2026-11-29 replay chain, timed
+# dev screen, c8i / c8g):
+# score +0.29 / +0.29 (dJ +0.32 %, dCPU -0.26 / -0.27 %; 0.4 scored +0.61 / +0.61).
+
+# Psychovisual quantisation (c2d47c6f5, bc65f21c4): the CSF-weighted trellis (`quant.trellis_csf`)
+# and the spatial-activity λ map (`decision.ssim_rd_strength`), as on slow and slower. Timed dev
+# screen (2026-11-29 replay chain, c8i / c8g), on startup_temporal_ref + the R2 refinement + the
+# key cap: dJ -1.66 %, dCPU +3.39 / +3.34 %, score -1.38 [-2.63, -0.26] / -1.38 [-2.65, -0.24].
+# It replaces variance AQ (rate.aq_strength 0.25, -0.40 / -0.38 here): the two overlap, and
+# on top of variance AQ it scored +0.00 / -0.02. Variance AQ is now off on every rung.
+quant.trellis_csf = 0.5
+decision.ssim_rd_strength = 0.5
+
+# decision.early_skip (on at medium, c8i screen 2026-12-04) is off here: this rung
+# is not screened yet.
+decision.early_skip = 0
+
+# The predictive analysis search in its always-walk form (nc-analysis motion/predict.rs:
+# the coarse walk on every superblock, a radius-2 descent of up to 3 rings, steps scaled by
+# the reference distance), on from slow to the slowest rung by the owner's decision
+# (2026-12-04, unscreened: "turn it on for all relevant 'slower ends' with no screen";
+# revert on the next screen or history point if it loses). Whole pool 2026-12-04 at H.264
+# slow/slower, HEVC veryslow, AV1 slow/slower: dJ -0.18 to -0.25 %, bodycam -2.5 to -3.9 %,
+# worst clips +1.0 to +4.0 %; unmeasured for VVC
+# (docs/handoff/fast-analysis.md "Predictive search").
+analysis.predict = 1
+analysis.predict_trigger = 0
+analysis.predict_floor_per_sample = 0
+analysis.predict_radius = 2
+analysis.predict_steps = 3
+analysis.predict_distance_scale = 1

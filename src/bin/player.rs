@@ -26,7 +26,7 @@ use asciline::codec::{
 use asciline::mapper::Mapper;
 use asciline::profile::ProfileDecoder;
 use asciline::protocol::{parse_ascf_header, AscfSeekIndex, ASCF_MAGIC_V2};
-use asciline::video::{probe_video, FrameReader, SourceParams};
+use asciline::video::{probe_video, DecoderBackend, FrameReader, SourceParams};
 use clap::Parser;
 
 const CHAR_RATIO: f64 = 0.45;
@@ -51,6 +51,11 @@ struct Args {
     /// Path to a video file or .ascf clip.
     #[arg(default_value = "")]
     video: String,
+
+    /// Decode backend: ffmpeg pipe (default) or in-process nanocodec
+    /// (MP4-H.264 / IVF; requires the nanocodec-decoder cargo feature).
+    #[arg(long, default_value = "ffmpeg")]
+    decoder: String,
 
     /// Custom character palette, space-separated.
     #[arg(long)]
@@ -209,6 +214,7 @@ fn play_video(
     } else {
         args.fps.unwrap_or(source_fps)
     };
+    let backend = DecoderBackend::parse(&args.decoder)?;
     let params = SourceParams {
         src: src.to_string(),
         is_webcam: args.webcam,
@@ -217,6 +223,7 @@ fn play_video(
         target_fps: Some(target_fps),
         seek_secs: 0.0,
         mirror: args.webcam && !args.no_mirror,
+        backend,
     };
     let pid = std::sync::atomic::AtomicU32::new(0);
     let mut reader = FrameReader::new(&params, &pid)?;

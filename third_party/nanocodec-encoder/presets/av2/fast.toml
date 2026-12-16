@@ -1,0 +1,162 @@
+# Pre-transform luma skip (SVT light-PD1; +1.1% for -5.0%), the texture
+# zero test at allowance 8 (+1.5% for -4.6%) and the skip estimate at 8
+# (+0.5% for -1.8%).
+nonbase.av2.pre_tx_skip = 1
+nonbase.av2.zero_test_texture_scale = 8
+nonbase.av2.skip_estimate = 5
+# Luma-only deblocking (av2-fast-speed, 2026-11-13): the chroma channels
+# cost 2.8% x86 instructions / 2.7% Jetson time for little: PSNR-YUV +2.0%
+# but VMAF v1 -1.4%, MS-SSIM 0.0% (L2). Pool levels, rotation 2026-11-13,
+# k 0.6, dCPU -2.7: L2 J -1.49%, L2+L3 pooled -1.14% [-1.49, -0.81]
+# BETTER, no guard.
+av2.deblock_chroma = 0
+# CDEF's single-set probe measured on every 16th row of 8x8 units, not
+# every 4th (av2-fast-speed, then the model's off-or-model check): x86
+# -1.4%, Jetson -1.6%; L2 quality 0.0%, L2+L3 J -0.95% [-1.16, -0.76]
+# BETTER at k 0.6, no guard.
+av2.cdef_check_row_period = 11
+# Trellis quantisation is a Default quality arm (+2.9% for -9.7%). CDEF
+# codes one set chosen by the shared probe (off, the quantiser model and a
+# short strength ladder; nc-encoder cdef_model.rs), not the search's sets.
+# Probe vs the model alone (cdef-model-fix, 2026-11-18): VC-1K fixed QP J
+# -14.0%, lens J -1.0, CBR L1 -3.4%, c8a +3.8% (search: -14.1%, ~+6%).
+# (quant.trellis: inherited since 2026-12-03, no pin.)
+av2.cdef = 1
+# Kept from the Default because they cost more than they save: deblocking
+# (off: +3.2% for -4.9%, and +8% J_real against AV1 Fast in the bundle),
+# the split inter layout (p_tx_split 0: +1.7% for -3.4%, pan guard) and the
+# key-frame intra search (cut to AV1 Fast's breadth: worst-1% NEG and
+# static classes, J_real +3% against AV1 Fast).
+# Depth removal at threshold scale 1, as the Default (finer partitions on
+# moving content): tuned jointly (eval/nceval/tune_pool.py, study
+# av2-av2-fast-eq2-2026-11-11, trial #1, equal x86 CPU). Study clips J -1.49%,
+# study L3 -1.06% [-1.40, -0.71] (overfit gap +0.43); re-checked at head
+# 5911b553 on the study's rotation: L3 escalated to the full ladder (its
+# single-point deltas trended with the rung, t -4.3) J -1.32% [-1.65, -0.97]
+# on the 79 disjoint clips, L2 (ladder) -1.30% [-1.67, -0.96], no guard. CPU
+# x86 +0.8%, Jetson cycles +0.2%.
+# Inherited from the engine and codec defaults since 2026-12-03: no pin.
+# The Default's chroma P-frame rounding (48/128) is a Default quality arm;
+# Fast keeps chroma at luma's 32/128.
+av2.inter_chroma_rounding_delta_q7 = 18
+# The Default's luma give-back (P rounding 36/128, lambda 0.125 per squared
+# step) is a Default quality arm, not screened on Fast.
+av2.inter_rounding_q7 = 37
+nonbase.av2.lambda_per_step_squared = 0.1322
+# AV2 Default's fixed-QP profile (2026-11-15) stays off here: pinned, byte-identical.
+rate.fixed_qp_profile = 0
+# The Default's parity hiding on non-base frames and no depth removal on
+# light superblocks (2026-11-20 ladder spacing). With the light planner
+# lambda above, single levers on the pool L1 draw (2026-11-20, k 0.6,
+# quality J + 0.6 x callgrind dCPU with a key every 10 s, against Fast):
+# light planner -0.88 (+0.6%), parity hiding -0.50 (+0.1%). Together (x86
+# about +0.75%): L3 (108 clips, ladder) J -0.26% [-0.56, +0.06] BETTER;
+# final-check (33 clips, 600 f) quality -1.19% [-1.45, -0.58], pulse worst
+# clip +0.52 dB (guard 0.50), adopted. The Default's chroma rounding and finer chroma
+# (L1 -0.60 at +2.7%) were in the first bundle: final-check quality -3.39%
+# but worst-1% luma frames +3.3% (26/33 clips worse), so they stay off.
+# Not taken: flat structure (quality -3.1%
+# for +5.8%, J +0.42), the Default's luma rounding, non-base skip gates and
+# sub-pel margins, chroma deblocking (+5.3%), CDEF search, trellis.
+nonbase.av2.parity_hiding = 1
+
+# AV1 Faster's gated temporal layers (L1T3 where the camera is steady and the
+# scene neither mostly static nor repeated; shared engine) and the engine's
+# coordinate-walk sub-sample search (av2-fast-rungs, 2026-11-18). Lens vs the
+# previous Fast: W -16.1 -> -18.1, J -24.7 -> -25.1 at -18.5 % c8a fixed-QP
+# time (568.2 against 463.3 fps, M12 893.8); CBR pool L1 quality -0.28 % at
+# -1.3 % x86 instructions (the gates keep the chart clips mostly flat).
+layers.count = 3
+layers.adaptive = 1
+decision.subpel_walk = 2
+decision.subpel_walk_max_noise_sigma = 41
+
+# Mode-decision trials price coefficient levels with the fitted model
+# (av2-cheap-rate, 2026-11-18; coeff::rate_model): c8a fixed-QP lens 607.0 ->
+# 670.5 fps (+10.5 %; M12 897.6, same session) at W -18.1 -> -17.7 / J -25.1 ->
+# -24.6; CBR 600 x86 instructions -6.0 % (lowlight -9.9, crowd -4.4, bodycam -3.6).
+# CBR pool at dCPU -6.0, k 0.6: L1 J -2.76 % (drone class quality +5.8 at L1
+# only), L2 -3.27 %, L3 -3.30 % [-3.55, -3.04] BETTER (n 78); final-check
+# quality +0.74 % [+0.45, +0.89], pulse balanced +0.01 dB, worst clip +0.75 dB.
+# Long single-key run: within 0.11 dB, no drift.
+# Inherited from the engine and codec defaults since 2026-12-03: no pin.
+# Pinned before the Default's coarser fixed-QP key under camera motion (2026-11-19,
+# docs/handoff/rd-depth.md): not screened for this preset.
+rate.fixed_qp_moving_key = 0
+
+# Rate control and references as the Default (av2-pareto, 2026-11-19): the
+# engine's QP cadence scale, key-period ceiling, key still boost, inherited
+# cadence depth, unified reference plan and quiet second before keys, which
+# Fast had pinned off as each landed for the Default. x86 instructions (CBR
+# 600, 150 f; bodycam / crowd / lowlight) -0.7 / -1.2 / -0.8 %. CBR pool
+# against the old Fast (k 0.6, dCPU -0.9, rotation 2026-11-19): L1 J -1.25 %
+# [-1.94, -0.60], L2 -3.95 % [-4.88, -2.96], L3 -3.31 % [-3.91, -2.69]
+# BETTER (n 108; quality alone -2.77 %, static class -6.1 %), no guard,
+# periodic-key pulse within -1.20..+0.28 dB (2 s keys, one clip a class).
+# Fixed QP lens (box) W / J -19.8 / -25.4 -> -20.2 / -25.6. Long single-key run (900 f, CBR 600, PSNR-Y per third against
+# the old Fast): crowd_mot20_02 0.00 / +0.01 / 0.00 dB, chirla static
+# -0.04 / +0.21 / +0.34 dB.
+# The engine's still-level damping (0.5) and the AV2 Default's key still boost (6) are inherited
+# since 2026-12-02 (pinned 0 and 4 "not screened" before): local screen (nceval.quick --local
+# --unify, draw 2026-12-02, 62 clips, k 0.187) dJ -0.27 %, dCPU -0.23 %, score -0.32 [-0.66, -0.02].
+# Still blocks (`still.*` detector) take the zero vector with no candidate,
+# sub-sample or intra trial (`decision.static_zero_vector`; fast-paths
+# agent, 2026-11-20, docs/handoff/fast-paths.md). Jetson cycles (90 f CBR
+# 600) pan -0.6%, crowd 0.0%, bodycam -4.6%, lowlight +0.6%. CBR pool at
+# k 0.6, dCPU -0.95%: L1 -0.51%, L2 -0.69%, L3 -0.54% [-0.70, -0.39]
+# BETTER, n=108, no guards; final-check 600 f J -0.04% [-0.27, +0.16], no
+# guards.
+decision.static_zero_vector = 0
+# The Default's reference MV bank and four-entry DRL (2026-11-21) stay off here: pool
+# L1 at k 0.6 +0.95% [+0.56, +1.33] at whole-encode +4.7% (quality alone gains, the CPU does not pay at this rung).
+# (av2.ref_mv_bank: inherited since 2026-12-03, no pin.)
+av2.max_drl_bits = 2
+
+# Layer propagation (the codec Default's flat-stream form, docs/handoff/temporal-lambda.md)
+# stays off here: layered here, and the layered form lost (quick L1 -0.30 %, probe +0.08 %; fixed QP +1.2 %).
+layers.propagation = 0
+# Medium's key RD search and finer periodic keys (2026-11-21) and key trellis
+# (2026-11-22) were screened on medium only.
+# (planner.key_rd_split: inherited since 2026-12-03, no pin.)
+quant.trellis_key = 0
+
+# The zero-vector gates judge each superblock's worst 16x16 cell, as AV1 fast and faster (AV1
+# parity, docs/analysis/av2-av1-parity-2026-12-01.md; 64, the superblock average, before): free
+# windows on top of the parity bundle J -0.82 [-0.84] against the bundle's -0.57 [-0.61].
+analysis.zero_gate_cell = 32
+# Pinned before medium's fixed-QP cadence (period 8, base boost 4, no
+# start-up cadence; 2026-11-22): screened on medium, slow and slower only.
+rate.cadence_period = 4
+rate.cadence_startup_period = 8
+
+# AV1 parity (docs/analysis/av2-av1-parity-2026-12-01.md): AV1 fast's cheap-vector refinement
+# with its seed gate, the cadence's odd-position penalty 2 and in-frame rate steering come from
+# the Default. The Default's cadence depth and 8x8 inter floor are not AV1 fast's: pinned off.
+# Free windows (150 f CBR, 20 dev clips x 4 rates, J BD vs head): J -0.82 [-0.84], callgrind instructions x1.049 (3 clips).
+# Between faster and medium, which both passed the adoption screen (monotone ladder): unscreened.
+planner.inter_min_log2 = 4
+planner.fine_floor_bias = 0
+planner.fine_floor_motion_gain = 0
+planner.fine_floor_camera = 0
+# The per-quadrant motion search (AV2 medium to slower, 2026-12-02) stays off
+# until this preset is screened (docs/handoff/hierarchical-p.md "Quadrant search").
+analysis.quadrant_min_sad_per_pixel = 0
+
+# Light superblocks (`effort_class.rs`), one rule for every codec (uniform settings, owner
+# order 2026-12-09): on non-base frames every superblock takes the light settings below, from
+# veryfast up to fast. They were AV1 veryfast/faster, AV2 faster and HEVC fast's own
+# (each with its own values and fractions); the shared values are those most of them set.
+effort.regular_fraction = 0
+effort.light_nonbase_only = 1
+light.decision.refine_cheap_vector = 0
+light.decision.seed_refine_ratio = 0
+light.decision.codec_fullpel_probe = 0
+light.planner.depth_removal_min_quantizer = 0
+
+# Cheap non-base frames, one rule for every codec (uniform settings, owner order 2026-12-09):
+# half-sample vectors, the narrow search window and no intra trial below the variance gate,
+# from veryfast up to fast (H.264's veryfast..fast set, adopted 2026-12-02 on 62 clips; VP9
+# veryfast's window).
+nonbase.decision.subpel_half_only = 1
+nonbase.analysis.window_half_width = 1
+nonbase.decision.intra_gate_variance = 1024

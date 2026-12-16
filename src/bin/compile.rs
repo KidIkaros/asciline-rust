@@ -29,7 +29,7 @@ use asciline::mapper::Mapper;
 use asciline::profile::ProfileEncoder;
 use asciline::protocol::{write_ascf_header, AscfHeader};
 use asciline::quality::{rgb_vs_bgr, QualityStats};
-use asciline::video::{probe_video, FrameReader, SourceParams};
+use asciline::video::{probe_video, DecoderBackend, FrameReader, SourceParams};
 use clap::Parser;
 
 #[derive(Parser, Debug)]
@@ -41,6 +41,11 @@ use clap::Parser;
 struct Args {
     /// Input video.
     video: String,
+
+    /// Decode backend: ffmpeg pipe (default) or in-process nanocodec
+    /// (MP4-H.264 / IVF; requires the nanocodec-decoder cargo feature).
+    #[arg(long, default_value = "ffmpeg")]
+    decoder: String,
 
     /// Grid columns (default 300).
     #[arg(long, default_value_t = 300)]
@@ -353,6 +358,7 @@ fn main() -> Result<()> {
             pen.probe = probe;
             pen.collect_stats = collect_stats;
         }
+        let backend = DecoderBackend::parse(&args.decoder)?;
         let params = SourceParams {
             src: args.video.clone(),
             is_webcam: false,
@@ -361,6 +367,7 @@ fn main() -> Result<()> {
             target_fps: Some(effective_fps),
             seek_secs: 0.0,
             mirror: false,
+            backend,
         };
         let pid = std::sync::atomic::AtomicU32::new(0);
         let mut reader = FrameReader::new(&params, &pid)?;

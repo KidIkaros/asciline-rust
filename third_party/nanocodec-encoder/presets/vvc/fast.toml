@@ -1,0 +1,123 @@
+# VVC fast (`--preset fast`): the rung between medium and faster on VVC's front
+# (docs/handoff/presets.md "The ladder"): VVC faster (presets/vvc/faster.toml, VVC's
+# fast until 2026-11-21, with every parameter repeated here so it does not move when
+# faster does) plus the two of the Default's levers with the most J per instruction
+# that faster leaves out (ladder-spacing's per-lever screens on VVC Fast,
+# 2026-11-20: ALF quality -5.1 % at +13.4 %, trellis -3.3 % at +22.8 % x86 P
+# instructions). preset-ladder 2026-11-21 (16a104a1b): whole-encode fps 1.30x
+# faster's time, medium 1.59x this rung's (combined: Graviton 3/4 and Zen 5,
+# log-equal ARM/x86, 720p CBR 600, 4 quick clips); final check (34 clips, 600 f, keys
+# every 10 s, draw 2026-11-21) J against medium +9.35 % [+8.65, +9.99], faster
+# +16.29 %: 1.0 better than the medium-faster log-speed chord.
+# (vvc.alf, quant.trellis: inherited since 2026-12-03, no pin.)
+vvc.inter_intra_dc_only = 1
+vvc.rd_candidates = 2
+vvc.chroma_search = 0
+decision.codec_subpel_seed_lambdas = 0.3
+decision.refine_cheap_vector = 0
+vvc.sao_search_interval = 8
+vvc.isp = 0
+vvc.merge_candidates = 2
+vvc.angular_candidates = 1
+vvc.angular_step = 8
+decision.exact_rank_margin = 1.0
+decision.intra_directional = 0
+vvc.sao_luma_lambda_scale = 1.4
+decision.lambda_scale = 0.8
+vvc.unit_zero_rd = 0
+rate.fixed_qp_profile = 0
+planner.depth_removal_th_32_16 = 25
+planner.depth_removal_th_16_8 = 50
+adapt.subpel = 1
+# adapt.rank and adapt.probe dropped 2026-12-01 (docs/analysis/adaptive-thresholds-2026-12-01.md):
+# the exact-rank margin is 1.0 (it prunes nothing) and the integer-probe gate 0 here, so they
+# had nothing to scale (streams identical).
+rate.fixed_qp_moving_key = 0
+decision.final_stage = 0
+decision.subpel_quarter_needs_half_move = 1
+decision.subpel_quarter_predict = 1
+decision.max_cheap_vectors = 2
+# Energy zero bound 1.25^2 = 1.5625 (was 2), the shared zero-bound rule (2026-12-01: 1.25x the
+# exact bound at the fast rungs, its square for energy forms). nceval.quick 2026-12-01 --unify,
+# k 0.101, faster with vvc.pre_transform_zero_scale 1.25 as well: IMPROVES (mean -0.10, UB +0.00;
+# dJ -0.23 %, CPU +1.35 % c8i / +1.18 % c8g). The SAD bound stays 2 to keep the ladder monotone
+# (VVC medium codes at 2; the free sweep found 2 -> 1.25 inert at faster, dJ -0.02 %). Fast is set
+# as faster (between faster 1.5625 and medium, off).
+vvc.zero_residual_texture = 1.5625
+# The zero-trial split selector (planner.split_selector, engine default 1) runs here since
+# 2026-12-03: local screen (nceval.quick --local --unify, draw 2026-12-02, 62 clips, k 0.172)
+# dJ -0.28 %, dCPU +0.06 %, score -0.27 [-0.56, +0.01].
+vvc.sao_stats_row_step = 4
+# Filter-search effort by usage (nc_encoder::UsageGate): on inter pictures, base
+# ones included, CTUs coded as skip over at least 3/4 of their area keep SAO and ALF
+# off without statistics (refreshed every 8 pictures, staggered). nceval.train (k 0.6,
+# base 1cb80965c): L3 J -1.64 % [-1.92, -1.36] n108 BETTER, final check -0.05 %
+# [-0.17, +0.08] n34 BETTER, no guard; whole encode cycles Graviton3 -2.32 %,
+# Graviton4 -2.43 %, Zen 5 -1.56 % (non-base only: L3 -0.98 %;
+# docs/handoff/filter-effort.md).
+filter.usage_base = 1
+
+# Layer propagation (the codec Default's flat-stream form, docs/handoff/temporal-lambda.md)
+# stays off here: its k 0.6 charge on +3-4 % CPU (VVC faster, measured) outweighs the quick gain
+# (L1 +0.29 %, probe -0.47 %).
+layers.propagation = 0
+# Medium's key RD search (2026-11-21) was screened on medium only. Medium's finer periodic
+# keys (rate.key_level_finer 3) are not pinned since keys are capped at 1.0 buffers here
+# (e84ef02c7): under the 0.8 cap periodic keys sat at the cap and the finer level could not
+# reach them (fast-end, 2026-11-22; docs/handoff/rate-control.md "The fast end under the
+# bound").
+# Inherited from the engine and codec defaults since 2026-12-03: no pin.
+
+# G2 motion / sub-pel exit shifts: VVC medium's (DEFAULT_PARAMS, 2026-11-23)
+# pinned off here, not screened on this rung.
+analysis.window_exit_shift_bias = 0
+analysis.window_exit_shift_lambda = 0
+analysis.window_exit_shift_noise = 0
+analysis.window_exit_shift_nonbase = 0
+analysis.zero_gate_shift_bias = 0
+analysis.zero_gate_shift_lambda = 0
+analysis.zero_gate_shift_neighbour_mv = 0
+analysis.zero_gate_shift_noise = 0
+analysis.zero_gate_shift_nonbase = 0
+decision.skip_no_refine_shift_bias = 0
+decision.skip_no_refine_shift_lambda = 0
+decision.skip_no_refine_shift_noise = 0
+decision.skip_no_refine_shift_nonbase = 0
+decision.subpel_seed_shift_bias = 0
+decision.subpel_seed_shift_lambda = 0
+decision.subpel_seed_shift_noise = 0
+decision.subpel_seed_shift_nonbase = 0
+decision.subpel_seed_shift_size = 0
+decision.subpel_seed_shift_zero_mv = 0
+
+# Replay chain (2026-11-29), monotone ladder (owner rule, CLAUDE.md "Monotone ladder"):
+# - base-frame MC AQ (rate.base_mc_aq_qp 4) is on, as on faster, medium and slow: here it
+#   scored -0.10 / -0.08 (c8i / c8g), at the threshold, between passing faster (-0.12 / -0.12)
+#   and medium (-0.25 / -0.26).
+# - the stillness key cap (0.7, first 1, still 1) is VVC's DEFAULT_PARAMS value: +0.23 / +0.23
+#   here, under the key-frame allowance.
+# The Default's 8x8 floor with its motion-gain gate (salvage-review-2026-11-29): screened at
+# medium only; this rung keeps the plain 16x16 floor.
+planner.inter_min_log2 = 4
+planner.fine_floor_bias = 0
+planner.fine_floor_motion_gain = 0
+planner.fine_floor_camera = 0
+
+# Light superblocks (`effort_class.rs`), one rule for every codec (uniform settings, owner
+# order 2026-12-09): on non-base frames every superblock takes the light settings below, from
+# veryfast up to faster. They were AV1 veryfast/faster, AV2 faster and HEVC fast's own
+# (each with its own values and fractions); the shared values are those most of them set.
+effort.regular_fraction = 0
+effort.light_nonbase_only = 1
+light.decision.refine_cheap_vector = 0
+light.decision.seed_refine_ratio = 0
+light.decision.codec_fullpel_probe = 0
+light.planner.depth_removal_min_quantizer = 0
+
+# Cheap non-base frames, one rule for every codec (uniform settings, owner order 2026-12-09):
+# half-sample vectors, the narrow search window and no intra trial below the variance gate,
+# from veryfast up to fast (H.264's veryfast..fast set, adopted 2026-12-02 on 62 clips; VP9
+# veryfast's window).
+nonbase.decision.subpel_half_only = 1
+nonbase.analysis.window_half_width = 1
+nonbase.decision.intra_gate_variance = 1024

@@ -1,0 +1,70 @@
+# H.264 slow (`--preset slow`): the Default plus two of slower's decision components,
+# the ones with the most J per instruction there (presets/h264/slower.toml): the final
+# decision stage widened (pricing margin, no winner limit or energy gate, chroma
+# priced) and the winner walk (three square steps on every winner). H.264 has no
+# quadtree below the macroblock, so no RD partition search (the other codecs' slow).
+# The rung between medium and slower on H.264's front (docs/handoff/presets.md "The
+# ladder"). Against medium, preset-ladder 2026-11-21 (16a104a1b): whole-encode fps
+# 1.31x the time (combined: Graviton 3/4 and Zen 5, log-equal ARM/x86, 720p CBR 600,
+# 4 quick clips; slower is 1.33x this rung's time); final check (34 clips, 600 f, keys
+# every 10 s, draw 2026-11-21) J -2.57 % [-2.95, -2.02], no guard, 0.73 better than the
+# medium-slower log-speed chord. The final stage alone: 1.21x, J -1.18 % (on the chord).
+decision.final_margin_lambdas = 0.1
+decision.final_max_winner_lambdas = 0
+decision.final_intra_energy_ratio = 0
+h264.final_chroma = 1
+decision.winner_walk_steps = 3
+decision.winner_walk_square = 1
+decision.winner_walk_min_lambdas = 0
+# The Default's key-frame Intra_8x8 search (coded-cost modes, gate 4, Intra_8x8
+# trellis) is inherited: nceval.train 2026-11-22 (k 0.1, base 292f0b725) L3 J -1.00 %
+# [-1.59, -0.43] n=108, final-check -1.54 % [-1.82, -1.26] n=39, no guard.
+# The key-frame searches medium had (2026-11-22) stay on this rung, which
+# screened them in its own window; medium reverted them (chart-timing cost).
+key.h264.intra8x8_rd_candidates = 3
+# Its Intra_8x8 trellis at 0.4 is every rung's from medium up since 2026-12-01 (DEFAULT_PARAMS),
+# with the rest of the key settings there; this rung keeps its three coded-cost Intra_8x8 modes.
+
+# G2 motion / sub-pel exit shifts: H.264 medium's (DEFAULT_PARAMS, 2026-11-23)
+# pinned off here, not screened on this rung.
+analysis.window_exit_shift_bias = 0
+analysis.window_exit_shift_lambda = 0
+analysis.window_exit_shift_noise = 0
+analysis.window_exit_shift_nonbase = 0
+analysis.zero_gate_shift_bias = 0
+analysis.zero_gate_shift_lambda = 0
+analysis.zero_gate_shift_neighbour_mv = 0
+analysis.zero_gate_shift_noise = 0
+analysis.zero_gate_shift_nonbase = 0
+decision.skip_no_refine_shift_bias = 0
+decision.skip_no_refine_shift_lambda = 0
+decision.skip_no_refine_shift_noise = 0
+decision.skip_no_refine_shift_nonbase = 0
+decision.subpel_seed_shift_bias = 0
+decision.subpel_seed_shift_lambda = 0
+decision.subpel_seed_shift_noise = 0
+decision.subpel_seed_shift_nonbase = 0
+decision.subpel_seed_shift_size = 0
+decision.subpel_seed_shift_zero_mv = 0
+
+# Front replay 2026-11-29 (timed gate, c8i / c8g, each group on the 11-23 state): the scaling
+# lists -0.91 / -1.02 come from the Default; the first key takes the engine's uniform setup.
+
+# Disposable frames' cheap settings: medium's (DEFAULT_PARAMS, 2026-12-02) pinned
+# off here (Slow's local screen did not improve: score +0.11 over 16 clips).
+nonbase.h264.inter_zero_luma_scale = 1
+
+# The predictive analysis search in its always-walk form (nc-analysis motion/predict.rs:
+# the coarse walk on every superblock, a radius-2 descent of up to 3 rings, steps scaled by
+# the reference distance), on from slow to the slowest rung by the owner's decision
+# (2026-12-04, unscreened: "turn it on for all relevant 'slower ends' with no screen";
+# revert on the next screen or history point if it loses). Whole pool 2026-12-04 at H.264
+# slow/slower, HEVC veryslow, AV1 slow/slower: dJ -0.18 to -0.25 %, bodycam -2.5 to -3.9 %,
+# worst clips +1.0 to +4.0 %; measured here: pool_ab 171 clips x 4 rates, dJ -0.25 % [-0.59, +0.09]
+# (docs/handoff/fast-analysis.md "Predictive search").
+analysis.predict = 1
+analysis.predict_trigger = 0
+analysis.predict_floor_per_sample = 0
+analysis.predict_radius = 2
+analysis.predict_steps = 3
+analysis.predict_distance_scale = 1

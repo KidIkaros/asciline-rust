@@ -1,0 +1,100 @@
+# VVC slower (`--preset slower`): the rung between slow and veryslow on VVC's front
+# (docs/handoff/presets.md "The ladder"), from the gap study pl-s3k-vvc-slow (trial 78;
+# seeded from both neighbours): slow (presets/vvc/slow.toml, below) with the RD
+# partition search ungated, 8x8-minimum inter CUs, a wider intra search (10 RD and 5
+# angular candidates), SAO searched on every CTB and no second reference (values set
+# in place below). preset-ladder 2026-11-21 (ff40ad7bf): whole-encode 1.39x slow's time,
+# veryslow 1.67x this rung's (Graviton 3/4 and Zen 5, 720p CBR 600); final check (34
+# clips, 600 f, draw 2026-11-21) J -10.41 % against medium (slow -4.71, veryslow -12.78
+# on the same build), 2.55 better than the slow-veryslow log-speed chord; L3 (108 clips,
+# 150 f) -9.05 % (slow -4.37, veryslow -10.82), 2.15 better than the chord.
+#
+planner.rd_split = 1
+planner.rd_split_deepen_context = -3
+# The Default's filter-search effort by usage (filter.usage_quiet_share, 2026-11-21)
+# is not screened here.
+filter.usage_quiet_share = 0
+# Set by the pick, not in the file it starts from:
+decision.codec_subpel_seed_lambdas = 0.07408
+decision.final_margin_lambdas = 0.02475
+decision.intra_gate_variance = 59
+decision.subpel_walk = 1
+# Non-monotone: planner.fine_floor_bias, planner.fine_floor_motion_gain, planner.fine_floor_camera
+# (the gate on at medium and slow, off here): this rung codes 8x8 inter CUs on every superblock,
+# the ungated, stronger form of the same feature, so the 8x8 share is monotone along the ladder;
+# gating an 8x8 rung only takes 8x8 away (11-23, gff-fine-floor-carry: HEVC veryslow +0.65 % J).
+planner.fine_floor_bias = 0
+planner.fine_floor_motion_gain = 0
+planner.fine_floor_camera = 0
+planner.rd_split_merge_context = -4
+planner.split_selector_scale = 0.4525
+vvc.angular_candidates = 5
+# Exact zero bound (1x), as veryslow: the shared zero-bound rule (2026-12-01). nceval.quick
+# 2026-12-01 --unify, k 0.101: IMPROVES (mean +0.18, UB +0.29 below +0.30; dJ +0.09 %,
+# CPU +0.82 % c8i / +0.98 % c8g).
+vvc.pre_transform_zero_scale = 1
+vvc.rd_candidates = 10
+vvc.sao_search_interval = 1
+# Layer propagation (the Default's flat-stream form, docs/handoff/temporal-lambda.md)
+# stays off: this rung was measured without it (on ff40ad7bf, before it reached slow).
+layers.propagation = 0
+# Key RD search behind a 1.5 gate, two levels each way, periodic keys 3 QP
+# units finer (nceval.train against 3ebca4466, draw 2026-11-22, k 0): L3 J
+# -1.25% [-1.71, -0.81], final check (600 f) -0.76% [-1.00, -0.51], no guard.
+planner.key_rd_split = 1
+planner.key_rd_margin = 1.5
+planner.key_rd_deeper = 2
+planner.key_rd_shallower = 2
+
+# G2 motion / sub-pel exit shifts: VVC medium's (DEFAULT_PARAMS, 2026-11-23)
+# pinned off here, not screened on this rung.
+analysis.window_exit_shift_bias = 0
+analysis.window_exit_shift_lambda = 0
+analysis.window_exit_shift_noise = 0
+analysis.window_exit_shift_nonbase = 0
+analysis.zero_gate_shift_bias = 0
+analysis.zero_gate_shift_lambda = 0
+analysis.zero_gate_shift_neighbour_mv = 0
+analysis.zero_gate_shift_noise = 0
+analysis.zero_gate_shift_nonbase = 0
+decision.skip_no_refine_shift_bias = 0
+decision.skip_no_refine_shift_lambda = 0
+decision.skip_no_refine_shift_noise = 0
+decision.skip_no_refine_shift_nonbase = 0
+decision.subpel_seed_shift_bias = 0
+decision.subpel_seed_shift_lambda = 0
+decision.subpel_seed_shift_noise = 0
+decision.subpel_seed_shift_nonbase = 0
+decision.subpel_seed_shift_size = 0
+decision.subpel_seed_shift_zero_mv = 0
+
+# The stillness-adaptive key cap at VVC's DEFAULT_PARAMS value (0.7, still 1.0; the first key
+# keeps 0.8, above) passes here under the key-frame allowance (2026-11-29 replay chain, timed
+# dev screen, c8i / c8g):
+# score +0.26 / +0.25 (dJ +0.33 %, dCPU -0.72 / -0.81 %; 0.4 scored +0.56 / +0.55).
+
+# Psychovisual quantisation (c2d47c6f5, bc65f21c4): the CSF-weighted trellis (`quant.trellis_csf`)
+# and the spatial-activity λ map (`decision.ssim_rd_strength`). Timed dev screen on this rung's
+# accepted state (2026-11-29 replay chain, c8i / c8g): dJ -1.29 %, dCPU +4.67 / +4.33 %, score -0.82 [-1.78, -0.07] / -0.86 [-1.83, -0.08].
+# It fails at medium (+1.09 / +1.01) and faster (+0.43 / +0.43): on from slow down.
+quant.trellis_csf = 0.5
+decision.ssim_rd_strength = 0.5
+
+# decision.early_skip (on at medium, c8i screen 2026-12-04) is off here: this rung
+# is not screened yet.
+decision.early_skip = 0
+
+# The predictive analysis search in its always-walk form (nc-analysis motion/predict.rs:
+# the coarse walk on every superblock, a radius-2 descent of up to 3 rings, steps scaled by
+# the reference distance), on from slow to the slowest rung by the owner's decision
+# (2026-12-04, unscreened: "turn it on for all relevant 'slower ends' with no screen";
+# revert on the next screen or history point if it loses). Whole pool 2026-12-04 at H.264
+# slow/slower, HEVC veryslow, AV1 slow/slower: dJ -0.18 to -0.25 %, bodycam -2.5 to -3.9 %,
+# worst clips +1.0 to +4.0 %; unmeasured for VVC
+# (docs/handoff/fast-analysis.md "Predictive search").
+analysis.predict = 1
+analysis.predict_trigger = 0
+analysis.predict_floor_per_sample = 0
+analysis.predict_radius = 2
+analysis.predict_steps = 3
+analysis.predict_distance_scale = 1

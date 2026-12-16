@@ -1,0 +1,90 @@
+# HEVC slower (`--preset slower`): the rung between slow and veryslow on HEVC's front
+# (docs/handoff/presets.md "The ladder"), from the gap study pl-s2-hevc-slow (trial 39;
+# seeded from both neighbours): slow (presets/hevc/slow.toml, below) with the RD
+# partition search ungated, the final decision stage, a two-step winner walk, a wider
+# intra search (6 RD candidates, NxN), SAO band offsets searched every 4th CTB,
+# trellis on chroma, 8x8-minimum inter CUs and the second reference on the high-quality
+# frames. preset-ladder 2026-11-21 (ff40ad7bf): whole-encode 1.71x slow's time,
+# veryslow 1.94x this rung's (Graviton 3/4 and Zen 5, 720p CBR 600); final check (34
+# clips, 600 f, draw 2026-11-21) J -7.52 % [-8.79, -5.70] against medium (slow -3.41,
+# veryslow -13.52 on the same build), within 0.41 of the slow-veryslow log-speed chord.
+#
+planner.rd_split = 1
+# The context gate stays on the first RD-search rung only: with it on here, fast loop 2026-12-02
+# (12 DEV clips, instructions, k 0.097) dJ +2.61 %, instructions -19.25 %, score +0.75
+# [-0.67, +1.77]; AV1 slower dJ +1.81 %, instructions -19.32 %, score +0.29 [-0.37, +0.63].
+# Inherited from the engine and codec defaults since 2026-12-03: no pin.
+# Set by the pick, not in the file it starts from:
+# (decision.final_intra_candidate: inherited since 2026-12-03, no pin.)
+decision.final_stage = 1
+decision.winner_walk_steps = 2
+hevc.coarse_inter_intra = 0
+decision.intra_split_lambdas = 1
+hevc.intra_rd_candidates = 6
+hevc.sao_band = 1
+# The 8x8 floor's motion-gain gate (planner.inter_min_log2 3, planner.fine_floor_*) comes from
+# the Default (HEVC DEFAULT_PARAMS, salvage-review-2026-11-29).
+planner.rd_split_deepen_context = 0
+planner.rd_split_merge_context = 0
+# The zero-trial split selector (planner.split_selector, engine default 1) is still pinned off
+# here: fast loop 2026-12-02 (12 DEV clips, instructions; its adoption screen is pending)
+# dJ +0.15 %, instructions -1.33 %, score +0.02 [-0.20, +0.25].
+planner.split_selector = 0
+planner.split_selector_scale = 0.3465
+quant.trellis_chroma = 0.3725
+# The Default's filter-search effort by usage (filter.usage_quiet_share, 2026-11-21)
+# is not screened here.
+filter.usage_quiet_share = 0
+# Key frames: VVC slower's key RD search shape (1.5 gate, two levels each way) and periodic
+# keys 2 QP units finer (HEVC medium's). With the search pinned off this rung coded cheaper,
+# worse keys than medium (key ladder inverted). nceval.train against 038043e0f (draw
+# 2026-11-22, idea key-search-on-rungs-above-medium): L3 J -0.37% [-0.99, +0.26], final check
+# (600 f) -0.73% [-0.97, -0.51], no guard. One-frame key BD-J -5.7 %.
+# (planner.key_rd_split: inherited since 2026-12-03, no pin.)
+planner.key_rd_margin = 1.5
+planner.key_rd_deeper = 2
+planner.key_rd_shallower = 2
+
+# G2 motion / sub-pel exit shifts: HEVC medium's (DEFAULT_PARAMS, 2026-11-22)
+# pinned off here, not screened on this rung.
+analysis.window_exit_shift_bias = 0
+analysis.window_exit_shift_lambda = 0
+analysis.window_exit_shift_noise = 0
+analysis.window_exit_shift_nonbase = 0
+analysis.zero_gate_shift_bias = 0
+analysis.zero_gate_shift_lambda = 0
+analysis.zero_gate_shift_neighbour_mv = 0
+analysis.zero_gate_shift_noise = 0
+analysis.zero_gate_shift_nonbase = 0
+decision.skip_no_refine_shift_bias = 0
+decision.skip_no_refine_shift_lambda = 0
+decision.skip_no_refine_shift_noise = 0
+decision.skip_no_refine_shift_nonbase = 0
+decision.subpel_seed_shift_bias = 0
+decision.subpel_seed_shift_lambda = 0
+decision.subpel_seed_shift_noise = 0
+decision.subpel_seed_shift_nonbase = 0
+decision.subpel_seed_shift_size = 0
+decision.subpel_seed_shift_zero_mv = 0
+# Psychovisual quantisation (c2d47c6f5; docs/handoff/psy-20261128.md): the CSF-weighted
+# trellis (`quant.trellis_csf`, nc-encoder `csf.rs`) and the spatial-activity λ map
+# (`decision.ssim_rd_strength`, `psy.rs`), on top of the scaling lists every HEVC rung
+# codes. Lists and psy together, timed front gate (2026-11-29): dJ -2.10 %, dCPU +5.20 /
+# +7.60 %, score -1.60 [-2.87, -0.64] / -1.36 [-2.65, -0.43] (k 0.097).
+quant.trellis_csf = 0.5
+decision.ssim_rd_strength = 0.5
+
+# The predictive analysis search in its always-walk form (nc-analysis motion/predict.rs:
+# the coarse walk on every superblock, a radius-2 descent of up to 3 rings, steps scaled by
+# the reference distance), on from slow to the slowest rung by the owner's decision
+# (2026-12-04, unscreened: "turn it on for all relevant 'slower ends' with no screen";
+# revert on the next screen or history point if it loses). Whole pool 2026-12-04 at H.264
+# slow/slower, HEVC veryslow, AV1 slow/slower: dJ -0.18 to -0.25 %, bodycam -2.5 to -3.9 %,
+# worst clips +1.0 to +4.0 %; unmeasured at this rung (HEVC veryslow: pool_ab dJ -0.18 % [-0.47, +0.11], instructions -0.10 %)
+# (docs/handoff/fast-analysis.md "Predictive search").
+analysis.predict = 1
+analysis.predict_trigger = 0
+analysis.predict_floor_per_sample = 0
+analysis.predict_radius = 2
+analysis.predict_steps = 3
+analysis.predict_distance_scale = 1

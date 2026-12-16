@@ -1,0 +1,35 @@
+# The shared bundle of each codec's slowest rung (`veryslow` where the codec has
+# one, else `slower`): applied by the engine (nc_encoder::presets) before that
+# rung's presets/<codec>/<rung>.toml, which adds the levers that pass for that
+# codec. A lever is in this bundle when its measured J gain pays for its CPU at k 0.025
+# (docs/analysis/lever-gradients-2026-11-15.md); this file holds the one
+# that passes for every codec that can signal it.
+#
+# The last high-quality frame (key or cadence base) as a second reference on
+# every frame (the plan steps aside where `refs.second` asks for every frame,
+# `second_reference.rs` `TierPlan`); `refs.second` 2 codes the stream
+# without it where the stream cannot carry it (temporal layers in some
+# codecs, intra refresh, long-term or spatial layers). CBR L3 against each Default: HEVC
+# -1.65% at +24.8% Jetson cycles, AV1 -2.00% at +22%, VVC -1.91% at +13.7%,
+# AV2 -1.46% at +11.9%; VP9 fixed QP -2.2% at +8.3%.
+#
+# Without the full mode decision against it (`refs.second_full` stays at the engine's 0)
+# and without the hold (`refs.second_hold` stays 0): measured 2026-12-10 at every codec's
+# slowest rung against the 2026-12-10 bundle (`refs.second_full = 1`, `refs.second_hold = 5`
+# with re-arm and moving release), the instruction fast loop on 20 dev-A clips (half the
+# fixed hard list, half the day's draw), full CBR ladder, score = dJ + k x instructions
+# (negative = this bundle better):
+#   codec rung        dJ %    instructions %   score [95 %]
+#   H.264 slower      +0.90   -30.1            -2.77 [-4.14, -2.69]
+#   HEVC  veryslow    +0.04   -15.8            -1.31 [-2.28, -0.78]
+#   AV1   slower      +0.44   -14.5            -0.82 [-1.44, -0.32]
+#   VP9   slower      -0.12   -18.7            -1.60 [-2.53, -1.14]
+#   AV2   slower      -0.30    -6.8            -0.62 [-1.27, -0.01]
+#   VVC   veryslow    -0.72   -13.0            -1.77 [-3.43, -0.81]
+# The full decision bought about 1 % J for 15-30 % instructions; the hold (moved here
+# unmeasured on four codecs on 2026-12-09) cost quality on moving crowd, drone and night
+# content its camera-motion release does not catch (VP9 slower: orchestra -14.7, drone
+# -4.7, fireworks -3.1 with it off; docs/handoff/background-reference.md "Off at the
+# slowest rungs").
+refs.second = 2
+

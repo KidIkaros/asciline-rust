@@ -96,6 +96,31 @@ pub fn probe_video(src: &str, is_webcam: bool) -> Result<VideoInfo> {
     })
 }
 
+/// Decode backend for the video path.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum DecoderBackend {
+    /// ffmpeg CLI pipe (default; supports every source incl. v4l2 webcams).
+    #[default]
+    Ffmpeg,
+    /// In-process nanocodec decoders (MP4-H.264 / IVF-H.264,AV1,VP9).
+    /// Requires the `nanocodec-decoder` cargo feature.
+    Nanocodec,
+}
+
+impl DecoderBackend {
+    /// Parse a `--decoder` CLI value.
+    pub fn parse(s: &str) -> Result<DecoderBackend> {
+        match s {
+            "ffmpeg" => Ok(DecoderBackend::Ffmpeg),
+            "nanocodec" if cfg!(feature = "nanocodec-decoder") => Ok(DecoderBackend::Nanocodec),
+            "nanocodec" => bail!(
+                "--decoder nanocodec requires building with --features nanocodec-decoder"
+            ),
+            other => bail!("unknown --decoder {other:?} (ffmpeg | nanocodec)"),
+        }
+    }
+}
+
 /// Parameters for spawning the ffmpeg decode pipe.
 #[derive(Debug, Clone)]
 pub struct SourceParams {
@@ -110,6 +135,8 @@ pub struct SourceParams {
     pub seek_secs: f64,
     /// Horizontal mirror (webcam selfie view).
     pub mirror: bool,
+    /// Decode backend (default: ffmpeg pipe).
+    pub backend: DecoderBackend,
 }
 
 fn build_ffmpeg_cmd(p: &SourceParams) -> Command {
@@ -150,19 +177,19 @@ fn format_fps(fps: f64) -> String {
 }
 
 /// Reads raw RGB24 frames (`cols*rows*3` bytes each) from an ffmpeg child.
-pub struct FrameReader {
+struct FfmpegReader {
     child: Child,
     stdout: ChildStdout,
-    pub cols: u32,
-    pub rows: u32,
+    cols: u32,
+    rows: u32,
     frame_bytes: usize,
 }
 
-impl FrameReader {
+impl FfmpegReader {
     /// Spawn the ffmpeg decode pipe. The child PID is published into `pid` the
     /// instant the process spawns (before any blocking read) so a concurrent
     /// shutdown can always interrupt a blocked pipe read.
-    pub fn new(p: &SourceParams, pid: &AtomicU32) -> Result<FrameReader> {
+    fn new(p: &SourceParams, pid: &AtomicU32) -> Result<FfmpegReader> {
         if !Path::new(&p.src).exists() && !p.is_webcam {
             bail!("video file not found: {:?}", p.src);
         }
@@ -179,7 +206,7 @@ impl FrameReader {
 
         let stdout = child.stdout.take().context("no stdout on ffmpeg")?;
         let frame_bytes = (p.cols * p.rows * 3) as usize;
-        Ok(FrameReader {
+        Ok(FfmpegReader {
             child,
             stdout,
             cols: p.cols,
@@ -195,7 +222,7 @@ impl FrameReader {
     /// when ffmpeg died mid-stream or the pipe failed. The three-way
     /// distinction matters: mapping decode death to "EOF" made the server
     /// silently advance the playlist on every crash.
-    pub fn read_frame(&mut self) -> Result<Option<Vec<u8>>> {
+    fn read_frame(&mut self) -> Result<Option<Vec<u8>>> {
         let mut buf = vec![0u8; self.frame_bytes];
         let mut filled = 0usize;
         while filled < self.frame_bytes {
@@ -219,10 +246,72 @@ impl FrameReader {
     }
 }
 
-impl Drop for FrameReader {
+impl Drop for FfmpegReader {
     fn drop(&mut self) {
         let _ = self.child.kill();
         let _ = self.child.wait();
+    }
+}
+
+/// Frame source for a pipeline: the ffmpeg pipe by default, or the in-process
+/// nanocodec decoder when built with the `nanocodec-decoder` feature and
+/// `SourceParams::backend` says so. Exposes the exact ffmpeg-pipe contract
+/// (three-way `read_frame`, `cols*rows*3` RGB24 frames).
+pub struct FrameReader {
+    pub cols: u32,
+    pub rows: u32,
+    inner: FrameReaderInner,
+}
+
+enum FrameReaderInner {
+    Ffmpeg(FfmpegReader),
+    #[cfg(feature = "nanocodec-decoder")]
+    Nanocodec(crate::video_nanocodec::FrameReaderNc),
+}
+
+impl FrameReader {
+    /// Open the frame source. The child PID is published into `pid` for the
+    /// ffmpeg backend; the nanocodec backend has no child process and leaves
+    /// it at 0.
+    pub fn new(p: &SourceParams, pid: &AtomicU32) -> Result<FrameReader> {
+        match p.backend {
+            DecoderBackend::Ffmpeg => {
+                let r = FfmpegReader::new(p, pid)?;
+                Ok(FrameReader {
+                    cols: r.cols,
+                    rows: r.rows,
+                    inner: FrameReaderInner::Ffmpeg(r),
+                })
+            }
+            DecoderBackend::Nanocodec => {
+                #[cfg(feature = "nanocodec-decoder")]
+                {
+                    let r = crate::video_nanocodec::open_frame_reader(p)?;
+                    Ok(FrameReader {
+                        cols: r.cols(),
+                        rows: r.rows(),
+                        inner: FrameReaderInner::Nanocodec(r),
+                    })
+                }
+                #[cfg(not(feature = "nanocodec-decoder"))]
+                {
+                    let _ = pid;
+                    bail!(
+                        "--decoder nanocodec requires building with --features nanocodec-decoder"
+                    );
+                }
+            }
+        }
+    }
+
+    /// Read one frame; see `FfmpegReader::read_frame` for the three-way
+    /// contract. The nanocodec backend implements identical semantics.
+    pub fn read_frame(&mut self) -> Result<Option<Vec<u8>>> {
+        match &mut self.inner {
+            FrameReaderInner::Ffmpeg(r) => r.read_frame(),
+            #[cfg(feature = "nanocodec-decoder")]
+            FrameReaderInner::Nanocodec(r) => r.read_frame(),
+        }
     }
 }
 
@@ -271,6 +360,7 @@ mod tests {
             target_fps: None,
             seek_secs: 0.0,
             mirror: false,
+            backend: DecoderBackend::Ffmpeg,
         };
         let mut reader = FrameReader::new(&params, &pid).expect("spawn succeeds");
         let err = reader
@@ -320,6 +410,7 @@ mod tests {
             target_fps: None,
             seek_secs: 0.0,
             mirror: false,
+            backend: DecoderBackend::Ffmpeg,
         };
         let mut reader = FrameReader::new(&params, &pid).expect("spawn succeeds");
         let frame_bytes = (32 * 18 * 3) as usize;
@@ -352,6 +443,7 @@ mod ffmpeg_cmd_tests {
             target_fps: fps,
             seek_secs: seek,
             mirror,
+            backend: DecoderBackend::Ffmpeg,
         }
     }
 

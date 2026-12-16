@@ -1,0 +1,90 @@
+# AV1 slower (`--preset slower`; `slow` until 2026-11-21): the shared slower bundle (presets/slower.toml,
+# applied first: the second reference with the full decision) plus AV1's
+# levers. Re-picked 2026-11-19 (docs/handoff/presets.md "Slow presets"):
+# everything heavy on at once, then cut back by component cost. Alone on the
+# Default (fixed QP J, 23 clips / x86 callgrind P instructions): the winner
+# walk -1.5% / +16%, the pre-transform skip off -1.5% / +8%, the inter-frame
+# intra search widened -0.8% / +5%, key-frame trellis -0.9% / 0%, the biased
+# skip off -0.4% / +1%, four trellis survivors -0.3% / +20%. Left out: the
+# final stage (+2.4%, worse), chroma trellis (+2.5%), 8x8 inter blocks (the
+# planner set, +2.4%), the luma residual check on every vector (+0.9%), loop
+# restoration (+0.3% at +142%), the sub-sample refinement gates (no gain in
+# the bundle at +11%), the square winner walk and every transform-split
+# trial (-0.1 J each for +12..+29 points).
+#
+# The winner walk: three quarter-sample moves along the row and column.
+decision.winner_walk_steps = 3
+# Inter-frame intra: every block searched, all seven candidates costed, the
+# DC intra gate lower; key frames cost more candidates and every angle delta.
+av1.inter_intra_search = 2
+av1.inter_intra_rd_candidates = 7
+av1.keyframe_intra_rd_candidates = 8
+av1.keyframe_angle_deltas = 2
+decision.intra_gate_variance = 16
+# Every residual reaches the transform: no pre-transform skip, no biased skip.
+av1.skip_bias_pct = 100
+# Trellis on key frames too, with four survivors.
+# (quant.trellis_key: inherited since 2026-12-03, no pin.)
+quant.trellis_states = 4
+# The RD partition search (2026-11-21, docs/handoff/av1.md "RD partition
+# search"): each inter node decided by coding the leaf and the quad split one
+# level either side of the plan (node trials: logged symbols, CDF copies).
+# Fixed QP J (24 clips) -4.5% [-5.0, -4.0] against this Slow without it; with
+# 8x8 inter blocks on offer -5.4% for about twice the added instructions; no
+# deeper split -1.9%, no larger leaf -1.3%. CBR k 0: L1 -4.24%, L2 -3.77%.
+planner.rd_split = 1
+
+# The zero-trial split selector (planner.split_selector, engine default 1) is still pinned off
+# here: fast loop 2026-12-02 (12 DEV clips, instructions; its adoption screen is pending)
+# dJ +0.08 %, instructions -2.64 %, score -0.13 [-0.49, +0.26].
+planner.split_selector = 0
+
+# Layer propagation on the flat stream's QP-cadence cycles (layer_propagation.rs,
+# docs/handoff/temporal-lambda.md). nceval.train (k 0, base f953cd97d): L3 (n 108)
+# -0.86 % [-1.39, -0.35] BETTER, final-check (n 34) -1.27 % [-1.82, -0.81] BETTER; whole encode cycles Graviton3 +2.70 %, Zen 5 +3.39 % (AV1 slow).
+# 0.8, the engine-wide value (2026-12-03): the measured carried share at main's offset scale
+# (docs/handoff/static-detect.md "Layer propagation from the coded frames").
+layers.propagation = 0.8
+layers.propagation_flat = 1
+layers.propagation_grid = 3
+layers.propagation_prekey = 1
+# Key frames: AV1 slow's key RD search (1.2 gate, one level each way) and periodic keys 3 QP
+# units finer (AV1 medium's). With the search pinned off this rung coded cheaper, worse keys
+# than medium (key ladder inverted). nceval.train against 038043e0f (draw 2026-11-22, idea
+# key-search-on-rungs-above-medium): L3 J -0.21% [-0.53, +0.10], final check (600 f) -0.15%
+# [-0.54, +0.25], no guard. VVC slower's 1.5/2/2 shape was killed at stage 1 (static
+# pool_chad_3_086 +6.3 %).
+planner.key_rd_split = 1
+planner.key_rd_margin = 1.2
+# Replayed 2026-11-29 (monotone ladder, timed dev screen c8i / c8g) and taken from the Default:
+# cold-start temporal scaling with in-frame rate steering (slower -1.71 / -1.69); the stillness
+# key cap at 0.7, first and still at 1 (slow -0.09 / -0.09, slower +0.14 / +0.15, under the
+# key-frame exception), which replaces this rung's first-key cap at 0.8; the key-frame intra
+# bundle with key CDEF at 4 sets (slower, with the key RD shapes below, and the key cap:
+# -0.41 / -0.39); cadence leaf penalty 2 and delta_q_res 2 (slower -0.51 / -0.51 and
+# -0.26 / -0.25); cadence depth above 1 (60610ba58: slow -1.67 / -1.67, slower -1.51 / -1.51).
+# Slow lies between screened rungs and takes the rest unscreened.
+planner.key_rd_shapes = 1
+av1.key_rect_partitions = 1
+
+# Psychovisual quantisation as on HEVC and VVC from slow down (the CSF-weighted trellis,
+# `quant.trellis_csf`, and the spatial-activity λ map, `decision.ssim_rd_strength`; one setting
+# across codecs, perceptual-feature audit 2026-11-30). nceval.quick --unify (draw 2026-11-30,
+# 62 clips, c8i and c8g timed): -0.57, upper bound -0.21.
+quant.trellis_csf = 0.5
+decision.ssim_rd_strength = 0.5
+
+# The predictive analysis search in its always-walk form (nc-analysis motion/predict.rs:
+# the coarse walk on every superblock, a radius-2 descent of up to 3 rings, steps scaled by
+# the reference distance), on from slow to the slowest rung by the owner's decision
+# (2026-12-04, unscreened: "turn it on for all relevant 'slower ends' with no screen";
+# revert on the next screen or history point if it loses). Whole pool 2026-12-04 at H.264
+# slow/slower, HEVC veryslow, AV1 slow/slower: dJ -0.18 to -0.25 %, bodycam -2.5 to -3.9 %,
+# worst clips +1.0 to +4.0 %; measured here: pool_ab 171 clips x 4 rates, dJ -0.22 % [-0.54, +0.10]; instruction loop (16 clips) -0.18 %
+# (docs/handoff/fast-analysis.md "Predictive search").
+analysis.predict = 1
+analysis.predict_trigger = 0
+analysis.predict_floor_per_sample = 0
+analysis.predict_radius = 2
+analysis.predict_steps = 3
+analysis.predict_distance_scale = 1

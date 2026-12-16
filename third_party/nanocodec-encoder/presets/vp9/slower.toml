@@ -1,0 +1,90 @@
+# VP9 slower (`--preset slower`; `slow` until 2026-11-21): the shared slower bundle (presets/slower.toml,
+# applied first: the second reference with the full decision) plus VP9's
+# levers. Re-picked 2026-11-20 (docs/handoff/presets.md "Slow presets")
+# once VP9 handed the engine its own 8-tap filter (`vp9.exact_ranking`):
+# exact candidate ranking lets the winner walk run, VP9's largest Slow lever
+# as for the other codecs. Fixed QP J against the Default (23 clips, draw
+# fixedqp-2026-11-20) / x86 callgrind P instructions: the previous Slow
+# -2.6% / +61%; + exact ranking -3.4% / +84%; + the walk (3 moves, row and
+# column) -4.8% / +110%. Cut to the knee: without the transform search on
+# every block and the two trellis survivors -4.5% / +58% (each alone gave
+# back 0.2 J for 19-26 points). The walk gated at 0.25 lambda per sample
+# (-4.1%) and a square 2-move walk (-4.8% at +131%) were worse trades; the
+# sub-sample gates no longer cost anything measurable with exact ranking
+# (gates on: -4.4% at +107%). Left out as before: the final stage, 1/8-sample
+# vectors, the DC intra gate at 0 and the mode search for intra blocks of
+# inter frames. Whole-CU pricing and the planner's shape RD still need VP9
+# backend hooks (`begin_cu_trial`, `inter_leaf_cost`).
+#
+# Exact ranking on VP9's own filter, and the winner walk.
+# Inherited from the engine and codec defaults since 2026-12-03: no pin.
+# Every winner is walked (the Default gates at 0.25 lambda per sample:
+# -4.1% instead of -4.8% here).
+decision.winner_walk_min_lambdas = 0
+# The sub-sample search: no seed gates, the coordinate walk, no one-position
+# or skipped HME search.
+decision.skip_no_refine_lambdas = 0
+decision.refine_cheap_min_lambdas = 0
+decision.subpel_walk = 1
+analysis.one_position_sad_per_pixel = 0
+analysis.skip_hme_sad_per_pixel = 0
+# Intra: all ten modes costed with the trellis at every transform depth.
+vp9.intra_rd_candidates = 10
+vp9.intra_rd_trellis = 1
+vp9.intra_tx_depth = 3
+# The RD partition search (2026-11-21, docs/handoff/vp9.md "RD partition
+# search"): each inter node decided by coding the leaf and the quad split one
+# level either side of the plan, with 8x8 inter blocks on offer. Fixed QP J
+# (24 clips, draw fixedqp-2026-11-21) / x86 callgrind P instructions: -7.7%
+# [-8.4, -7.1] / +145% (without the 8x8 blocks -6.5% / +91%; no deeper split
+# -3.0% / +48%); Jetson cycles +86.5% (2 clips). CBR against 7910373e0 (draw
+# 2026-11-21): L3 -8.79% [-9.40, -8.20] n 108, final-check (34 clips, 600 f)
+# -8.76% [-9.37, -7.85], no guard tripped.
+planner.rd_split = 1
+planner.inter_min_log2 = 3
+# Non-monotone: planner.fine_floor_bias, planner.fine_floor_motion_gain, planner.fine_floor_camera
+# (the gate on at slow, off here): this rung codes 8x8 on every superblock, the stronger form of
+# the same feature, so the 8x8 share is monotone; gating an 8x8 rung lost +0.65 % J (HEVC
+# veryslow, 11-23).
+# Inherited from the engine and codec defaults since 2026-12-03: no pin.
+
+# The zero-trial split selector (planner.split_selector, engine default 1) is still pinned off
+# here: fast loop 2026-12-02 (12 DEV clips, instructions; its adoption screen is pending)
+# dJ -0.21 %, instructions -5.95 %, score -0.71 [-1.14, -0.32].
+planner.split_selector = 0
+# Key frames: VVC slower's key RD search shape (1.5 gate, two levels each way) and periodic
+# keys 2 QP units finer (VP9 medium's). With the search pinned off this rung coded cheaper,
+# worse keys than medium (key ladder inverted). nceval.train against 038043e0f (draw
+# 2026-11-22, idea key-search-on-rungs-above-medium): L3 J -1.39% [-1.95, -0.83], final check
+# (600 f) -0.72% [-0.97, -0.48], no guard. One-frame key BD-J -7.9 %.
+planner.key_rd_split = 1
+planner.key_rd_margin = 1.5
+planner.key_rd_deeper = 2
+planner.key_rd_shallower = 2
+# The first key at rate.key_cap_buffer_first 0.8 (periodic keys take VP9's stillness-adaptive
+# 0.85 cap, backend DEFAULT_PARAMS):
+# nceval.train at both key shares (base 764c45048, front k), L3 byte-identical (one-key
+# streams), final check BETTER at 1/150 and 1/300 (-1.27 / -0.45 %).
+# Inherited from the engine and codec defaults since 2026-12-03: no pin.
+
+# Psychovisual quantisation as on the other codecs' slow end (the CSF-weighted trellis and the
+# spatial-activity λ map; perceptual-feature audit 2026-11-30). nceval.quick --unify (draw
+# 2026-11-30, 62 clips, c8i and c8g timed): +0.01, upper bound +0.26; slow failed (+0.08, upper
+# +0.41), so on at slower only.
+quant.trellis_csf = 0.5
+decision.ssim_rd_strength = 0.5
+
+# The predictive analysis search in its always-walk form (nc-analysis motion/predict.rs:
+# the coarse walk on every superblock, a radius-2 descent of up to 3 rings, steps scaled by
+# the reference distance), on from slow to the slowest rung by the owner's decision
+# (2026-12-04, unscreened: "turn it on for all relevant 'slower ends' with no screen";
+# revert on the next screen or history point if it loses). Whole pool 2026-12-04 at H.264
+# slow/slower, HEVC veryslow, AV1 slow/slower: dJ -0.18 to -0.25 %, bodycam -2.5 to -3.9 %,
+# worst clips +1.0 to +4.0 %; unmeasured for VP9
+# (docs/handoff/fast-analysis.md "Predictive search").
+analysis.predict = 1
+analysis.predict_trigger = 0
+analysis.predict_floor_per_sample = 0
+analysis.predict_radius = 2
+analysis.predict_steps = 3
+analysis.predict_distance_scale = 1

@@ -1,0 +1,117 @@
+# AV2 slower (`--preset slower`; `slow` until 2026-11-21): the shared slower bundle (presets/slower.toml,
+# applied first: the second reference with the full decision) plus AV2's
+# levers. Re-picked 2026-11-20 (docs/handoff/presets.md "Slow presets"):
+# everything heavy on at once, then cut back by component cost. Alone on the
+# Default (fixed QP J, 24 clips / x86 callgrind P instructions): TCQ on inter
+# frames -2.7% / +63%, the winner walk -1.9% / +17%, the MV bank, a full DRL
+# and skip mode -1.9% / +31%, the sub-sample gates off -0.7% / +7%, the
+# second reference -0.4% / +18%, the exact coefficient walk -0.3% / +3%.
+# Left out: CDEF searched on every row with eight sets (-1.1% alone at +46%:
+# past the 2.5x budget on top of the bundle), CCSO (-0.8% at +539%),
+# switchable filters (-0.2% alone, +0.4% worse inside the bundle), 8x8 inter
+# blocks with shape RD (+0.2%), inter transform types (+0.2%: a real small
+# loss). Whole-CU pricing leaves AV2 streams unchanged. The "every transform
+# split" (+5.4%) and "widened intra" (+0.5%) losses of the first pick were
+# settings, not tools (tools-hurt, 2026-11-20): tx_split 2 forces the split
+# and intra_modes 4 is narrower than the Default's 3. Corrected, against
+# this Slow (fixed QP J / P instructions): the split gate off -0.4% / +11%,
+# P-frame intra widened -0.7% / +14% (docs/analysis/tools-that-hurt-2026-11-20.md).
+#
+# Trellis-coded quantisation of inter luma (enable_tcq, tcq_mode).
+av2.tcq = 2
+# RD trials price coefficients with the exact walk, not the fitted model.
+av2.coeff_rate_model = 0
+# The winner walk: three quarter-sample moves along the row and column.
+decision.winner_walk_steps = 3
+# The sub-sample search: no seed gates, the coordinate walk.
+decision.codec_subpel_seed_lambdas = 0
+decision.skip_no_refine_lambdas = 0
+decision.refine_cheap_min_lambdas = 0
+decision.subpel_walk = 1
+# More predicted vectors: the reference MV bank, the largest DRL and skip
+# mode with its whole list ranked.
+# (av2.ref_mv_bank: inherited since 2026-12-03, no pin.)
+av2.max_drl_bits = 5
+av2.skip_mode = 1
+av2.skip_mode_candidates = 6
+# Every inter block tries the split luma layout (no nonzero-level gate).
+av2.inter_split_min_nonzero = 0
+# P-frame intra: every nominal direction, four RD candidates with every
+# chroma mode, the transform split by RD and the ADST retry; DC intra tried
+# from a lower residual variance.
+av2.p_intra_modes = 3
+av2.p_intra_rd_candidates = 4
+av2.p_intra_chroma_candidates = 13
+av2.p_intra_tx_split = 1
+av2.p_intra_type_retry = 1
+decision.intra_gate_variance = 16
+# The RD partition search (planner.rd_split, docs/handoff/av2.md "RD partition
+# search"): quadtree, one level either side of the plan, 16x16 smallest inter
+# block. Fixed QP against this Slow (draw fixedqp-2026-11-21, 24 clips) J -5.2%
+# [-5.6, -4.8] at +77% P instructions (x86 callgrind); 8x8 blocks -6.6% at
+# +108%, the margin gate 1.5 -5.0% at +64%, no deeper split -3.0% at +51%.
+# Pool (draw 2026-11-21): L1 -6.10% [-6.52, -5.71], L3 -5.68% [-6.32, -5.05]
+# n108, final-check -5.71% [-6.40, -4.68] n34. Its periodic-key pulse guard
+# (worst clip +0.56 dB, chad_3_086 at 1199 k, where the key is +0.91 dB better)
+# was overridden on judgement as for AV1, HEVC and VVC Slow: keys +0.08 dB mean
+# over 32 clip-rungs, 4 worse beyond 0.1 dB (at most -0.44, with the P frames
+# before them better on 3).
+planner.rd_split = 1
+# The Default's per-role CDEF search density (2026-11-21) is not screened here:
+# every frame keeps the old period 8, byte-identical.
+key.av2.cdef_search_row_period = 8
+av2.cdef_search_row_period = 8
+
+# The zero-trial split selector (planner.split_selector, engine default 1) is still pinned off
+# here: fast loop 2026-12-02 (12 DEV clips, instructions; its adoption screen is pending)
+# dJ -0.03 %, instructions -5.28 %, score -0.32 [-0.74, +0.20].
+planner.split_selector = 0
+
+# Layer propagation (the codec Default's flat-stream form, docs/handoff/temporal-lambda.md) is
+# inherited, as at medium and slow (monotone ladder, owner 2026-11-29). Its front gate (c8i / c8g,
+# dJ +0.00 %, score +0.00 / +0.01, "inert at this rung") measured nothing: until 2026-12-09 the
+# slowest bundle's second reference made every `layers.*` codec default step aside
+# (`backend_defaults`), so this rung ran without it. It runs from 2026-12-09, unscreened.
+# Key RD search behind a 1.5 gate, two levels each way, key trellis, periodic
+# keys 2 QP units finer (nceval.train against 3ebca4466, draw 2026-11-22, k 0):
+# L3 J -1.31% [-1.56, -1.08], final check (600 f) -0.96% [-1.27, -0.67], no
+# guard.
+planner.key_rd_split = 1
+planner.key_rd_margin = 1.5
+planner.key_rd_deeper = 2
+planner.key_rd_shallower = 2
+
+# Takes the Default's stillness-adaptive periodic-key cap (e0b983f17: rate.key_cap_buffer 0.4,
+# key_cap_buffer_still 1): timed front gate 2026-11-29 on the accepted slower state, c8i / c8g:
+# dJ +0.25 %, dCPU -0.93 / -1.01 %, score +0.19 / +0.19 (the key-frame exception, at most +0.3).
+
+# Psychovisual quantisation as on HEVC and VVC from slow down (the CSF-weighted trellis,
+# `quant.trellis_csf`, and the spatial-activity λ map, `decision.ssim_rd_strength`; one setting
+# across codecs, perceptual-feature audit 2026-11-30). nceval.quick --unify (draw 2026-11-30,
+# 62 clips, c8i and c8g timed): +0.17, upper bound +0.29.
+quant.trellis_csf = 0.5
+decision.ssim_rd_strength = 0.5
+
+# AV1 parity (docs/analysis/av2-av1-parity-2026-12-01.md): the Default's parity bundle plus AV1
+# slower's wider key-frame RD candidates (4, AV2's most; AV1 takes 8) and the directional
+# estimate that sends textured P-frame blocks to the intra search. Free windows (150 f CBR, 20
+# dev clips x 4 rates, J BD vs head): J -1.81 [-1.91], callgrind instructions x0.982 (3 clips).
+# Adoption screen (draw 2026-12-01, 60 clips, both chips): IMPROVES, mean -1.80 [upper -1.24];
+# dJ -2.06 %, dCPU +3.77 / +3.19 %.
+av2.intra_rd_candidates = 4
+decision.intra_directional = 1
+
+# The predictive analysis search in its always-walk form (nc-analysis motion/predict.rs:
+# the coarse walk on every superblock, a radius-2 descent of up to 3 rings, steps scaled by
+# the reference distance), on from slow to the slowest rung by the owner's decision
+# (2026-12-04, unscreened: "turn it on for all relevant 'slower ends' with no screen";
+# revert on the next screen or history point if it loses). Whole pool 2026-12-04 at H.264
+# slow/slower, HEVC veryslow, AV1 slow/slower: dJ -0.18 to -0.25 %, bodycam -2.5 to -3.9 %,
+# worst clips +1.0 to +4.0 %; unmeasured for AV2
+# (docs/handoff/fast-analysis.md "Predictive search").
+analysis.predict = 1
+analysis.predict_trigger = 0
+analysis.predict_floor_per_sample = 0
+analysis.predict_radius = 2
+analysis.predict_steps = 3
+analysis.predict_distance_scale = 1

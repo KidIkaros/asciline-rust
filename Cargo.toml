@@ -26,6 +26,10 @@ player = ["dep:clap", "dep:crossterm", "dep:ctrlc"]
 compile = ["dep:clap"]
 # Headless .ascf → PPM renderer (`--live` also needs a WebSocket client).
 render = ["dep:clap", "dep:font8x8", "dep:tokio", "dep:tokio-tungstenite", "dep:futures-util"]
+# In-process nanocodec video decoding (`--decoder nanocodec`): MP4-H.264 and
+# IVF-H.264/AV1/VP9, no ffmpeg child for the decode path. Decoder-only
+# nanocodec crates; the default build is unchanged.
+nanocodec-decoder = ["dep:nc_h264", "dep:nc_av1", "dep:nc_vp9", "dep:nc_common", "dep:mp4"]
 
 [[bin]]
 name = "asciline-server"
@@ -88,6 +92,23 @@ font8x8 = { version = "0.2", optional = true }
 
 # Graceful Ctrl+C for the terminal player (feature "player")
 ctrlc = { version = "3", optional = true }
+
+# In-process nanocodec decoder backend (feature "nanocodec-decoder").
+# nanocodec-* are the published decoder-only crates (lib names nc_*); no
+# encoder code is pulled in.
+nc_common = { package = "nanocodec-common", version = "0.13", optional = true }
+nc_h264 = { package = "nanocodec-h264", version = "0.13", optional = true }
+nc_av1 = { package = "nanocodec-av1", version = "0.13", optional = true }
+nc_vp9 = { package = "nanocodec-vp9", version = "0.13", optional = true }
+# MP4 demuxing for the nanocodec backend (avc1/avcC).
+mp4 = { version = "0.14", optional = true }
+
+# Vendored upstream fix: nanocodec-encoder 0.13.0 does not build on rustc
+# 1.9x (`for child in &Box<[T; N]>`, removed autoderef-IntoIterator). One-line
+# fix, see third_party/nanocodec-encoder/src/transplant.rs + UPSTREAM_ISSUE.md.
+# Drop this patch when upstream ships a fixed release.
+[patch.crates-io]
+nanocodec-encoder = { path = "third_party/nanocodec-encoder" }
 
 [dev-dependencies]
 # Property-based malformed-input harnesses for the decoders (stable, no fuzz crate)

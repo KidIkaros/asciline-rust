@@ -1,0 +1,90 @@
+# AV1 SVC: two spatial layers in one stream, L2T1 (720p30 enhancement over a
+# 360p30 base at 2:1). The AV1 Default's parameters plus the spatial
+# scalability defaults (docs/handoff/spatial-svc.md, section 1.1), written out
+# so the tuner can move them. Its own optimisation target: measured on the SVC
+# chart (eval/nceval/svc_chart.py, docs/results/svc-chart.md) by BD-J of
+# operating point 0 at the total rate, with the base layer as a guard.
+# `--temporal-layers 3` (or `--scalability L2T3`) gives L2T3.
+spatial.layers = 2
+spatial.base_scale = 0.5
+spatial.base_rate_share = 0.3213
+spatial.inter_layer = 1
+spatial.enhancement_interval = 1
+av1.compound = 1
+# Jointly tuned (equal-CPU study av1-av1-svc-eq2-2026-11-13, trial #29; the
+# objective is J of operating point 0 at the total rate with the base layer as a
+# guard): base share 0.35 -> 0.3213 above, a lower planner lambda and planner
+# bias, more chroma (delta q, noise scale; both retired 2026-12-01 for the
+# engine chroma policy), and the decision / skip values
+# below. Head 0f2a708b, pool levels of the study's rotation: disjoint L3 (79
+# clips, full ladder) J -0.62% [-1.06, -0.15], L2 -0.48%, no guard;
+# long-horizon check (720 f, keys every 10 s, 3 long clips) J -1.30%, no guard.
+decision.exact_rank_margin = 1.188
+decision.lambda_scale = 1.006
+decision.codec_subpel_seed_lambdas = 0.04865
+decision.refine_cheap_min_lambdas = 0.06122
+planner.lambda_scale = 2.418
+planner.bias_base = 1129
+planner.bias_q_slope = 155.2
+av1.lambda_per_step_squared = 0.1265
+av1.pre_tx_skip_score = 68.79
+av1.pre_tx_skip_energy = 15.18
+# Takes AV1 Default's key still boost (rate.key_still_boost 6), key-period
+# ceiling (rate.period_ceiling 1), unified second reference (structure.unified
+# 1, S0 slot 6 + K-SVC S1 slot 7) and inherited cadence depth
+# (structure.inherited_depth 1): 11-clip [8] BD-J L2T1 720p +27.6% -> +26.0%
+# [+25.4% -> +23.4%], 360p +1.1% -> +0.4%; L2T1_KEY 720p +7.2% -> +6.1%
+# [+6.7% -> +5.3%], 360p +0.8% -> -0.1%.
+# Pinned before the Default's coarser fixed-QP key under camera motion (2026-11-19,
+# docs/handoff/rd-depth.md): not screened for this preset.
+rate.fixed_qp_moving_key = 0
+# The key-period ledger's saving for the next period's key was dropped from the
+# engine (2026-11-20, docs/handoff/rate-control.md): not screened for this preset.
+rate.period_key_saving = 1
+# The reuse term's key offsets unless the buffer bounds the key became the
+# engine default (2026-11-21, docs/handoff/rate-control.md "Reuse offsets on
+# keys"): not screened for SVC; AV1 L3 Medium's starved-key recovery
+# (static_recovery) fell 0.2 dB outside its bound with it.
+persist.reuse_keys = 1
+
+# The Default's zero-trial split selector (planner.split_selector) stays off
+# here until screened on this rung (docs/handoff/planner-selector.md).
+planner.split_selector = 0
+# Medium's key RD search (2026-11-21) and key trellis (2026-11-22) were screened on
+# medium only.
+planner.key_rd_split = 0
+quant.trellis_key = 0
+# The inter-chroma skip's zero-residual veto (Default since 2026-11-22) is
+# not screened on this rung yet: off, as before.
+av1.chroma_skip_zero_scale = 0
+
+# The zero-vector gates' superblock average (analysis.zero_gate_cell, engine
+# default 0 since the 2026-11-22 bundle): not screened on this rung.
+analysis.zero_gate_cell = 64
+# Pinned before medium's fixed-QP cadence (period 8, base boost 4, no
+# start-up cadence; 2026-11-22): screened on medium, slow and slower only.
+rate.cadence_period = 4
+rate.cadence_startup_period = 8
+# quant.trellis_lambda_scale 0.8 (AV1 default since 2026-11-23, medium) not yet screened on this rung.
+quant.trellis_lambda_scale = 0.6
+# The Default's 8x8 floor with its motion-gain gate (salvage-review-2026-11-29): screened at
+# medium and slower only; this rung keeps the plain 16x16 floor.
+planner.inter_min_log2 = 4
+planner.fine_floor_bias = 0
+planner.fine_floor_motion_gain = 0
+planner.fine_floor_camera = 0
+
+# Switchable interpolation filters are on from medium to the slow end (AV1 DEFAULT_PARAMS,
+# screens 2026-12-01: faster DOES NOT IMPROVE, score +0.45 / +0.62); this rung codes regular only.
+av1.interp_switchable = 0
+# The per-quadrant motion search (AV1 medium to slower, 2026-12-02) stays off
+# until this preset is screened (docs/handoff/hierarchical-p.md "Quadrant search").
+analysis.quadrant_min_sad_per_pixel = 0
+
+# The pre-transform skip on every frame: pinned when the AV1 default went off (2026-12-03),
+# so the layered streams do not move; not screened here.
+av1.pre_tx_skip = 1
+
+# Layer propagation (the AV1 Default's flat-stream form, layer_propagation.rs) stays off here:
+# unscreened at this rung (docs/handoff/static-detect.md "Layer propagation from the coded frames").
+layers.propagation = 0

@@ -56,6 +56,8 @@ pub struct AppState {
     pub thumbnails: bool,
     /// Global target fps override (`--fps`). `None` = run at source fps (no 30 cap).
     pub fps_override: Option<f64>,
+    /// Decode backend for pipeline frame sources (`--decoder`).
+    pub backend: crate::video::DecoderBackend,
     pub web_dir: PathBuf,
     pub scrub_cache: Arc<tokio::sync::Mutex<std::collections::HashMap<String, ScrubSprite>>>,
     /// Bounds concurrent WebSocket streams: each one runs an ffmpeg child, a
@@ -297,6 +299,7 @@ async fn run_stream(
 
         // ── spawn the decode/encode pipeline ──
         let cfg = PipelineConfig {
+            backend: state.backend,
             src: entry.video.clone(),
             is_webcam: entry.is_webcam,
             mirror: entry.mirror,
@@ -345,6 +348,7 @@ async fn run_stream(
                         let target = cmd.get("time").and_then(|t| t.as_f64()).unwrap_or(0.0);
                         pipeline.shutdown();
                         let cfg = PipelineConfig {
+                            backend: state.backend,
                             src: entry.video.clone(),
                             is_webcam: entry.is_webcam,
                             mirror: entry.mirror,
@@ -387,6 +391,7 @@ async fn run_stream(
                         }
                         pipeline.shutdown();
                         let cfg = PipelineConfig {
+                            backend: state.backend,
                             src: entry.video.clone(),
                             is_webcam: entry.is_webcam,
                             mirror: entry.mirror,
@@ -638,6 +643,7 @@ mod tests {
             tolerance: 8,
             thumbnails: false,
             fps_override: None,
+            backend: crate::video::DecoderBackend::Ffmpeg,
             web_dir: PathBuf::from("web"),
             scrub_cache: Arc::new(tokio::sync::Mutex::new(HashMap::new())),
             client_permits: Arc::new(tokio::sync::Semaphore::new(1)),

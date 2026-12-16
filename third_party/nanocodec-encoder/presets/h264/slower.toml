@@ -1,0 +1,98 @@
+# H.264 slower (`--preset slower`; `slow` until 2026-11-21): Default plus the decision work that buys the most J per
+# instruction, picked from an all-on bundle (h264-spacing, 2026-11-19;
+# docs/handoff/presets.md "Slow presets"). x86 callgrind P-frame instructions against
+# Default (cost clips, fixed QP): this bundle x1.87 (+87%); the all-on bundle x5.7 for
+# fixed QP J -5.6% [-6.9, -4.3] (47 clips), CBR L1 -5.58% / L2 -4.22% (k 0).
+# This bundle, fixed QP, 22 clips: J -4.4% [-4.7, -3.7] against Default
+# (PSNR -5.3, VMAF -3.5, MS-SSIM -4.9). Each component alone on Default
+# (22 clips, J / instructions):
+#   intra search widened: -1.3% / +44%      final stage widened: -1.6% / +15%
+#   winner walk widened:  -1.0% / +14%      RD transform size + residual RD: -0.3% / +16%
+# Left out: RD vector refinement (h264.rd_refine 1: -0.5% / +41%, adds -0.1% on top of
+# this bundle for +39 points; 2 with three square steps: +240%), split search on every
+# macroblock (+1.3% worse, +60%), four trellis states (0.0%, +15%), intra trellis and
+# ungated sub-pel refinement (0.0%, +9%).
+# The shared bundle's second reference (slowest.toml) applies here as on every codec's
+# slowest rung since 2026-12-09 (uniform settings, owner order). Its measured cost here,
+# for the pool judgement: fixed QP J +1.0% [-0.2, +1.6] at +31% P instructions
+# (2026-11-21, 24 clips).
+# Intra: all nine Intra_4x4 modes priced by RD, all nine Intra_8x8 modes. The SATD gates
+# are back (Intra_4x4 at 9.44, Intra_8x8 at 22.58; the Default's are 24.3) and the key
+# frame runs a gated Intra_8x8 search (5 coded-cost modes, gate 11.99, no Intra_8x8
+# trellis): a joint study of this rung's effort parameters (tune-slow 2026-11-23, study
+# tsl-h264-slower, 600 f windows at both key shares, k 0.1046, trial 5) and its fresh-clip
+# check, nceval.train (base ab3d62fdd, draw 2026-11-23): L3 J -1.32 % [-1.54, -1.10]
+# n=108 BETTER, final check J -1.03 % [-1.17, -0.88] n=64 BETTER, no guard, at rented-core
+# CPU -13.4 / -12.6 % (zen5, 1/150 / 1/300) and -16.3 / -15.3 % (Graviton 3/4 mean);
+# quality alone +0.30 % L1, +0.29 % probe. Ungated intra cost ~15 % CPU for ~0.3 % J here,
+# under this rung's front slope (2026-11-22 chart: slower took 1.37x slow's time).
+h264.intra_rd_candidates = 9
+h264.intra8x8_all_modes = 1
+# Winner walk: three square steps on every winner.
+decision.winner_walk_steps = 3
+decision.winner_walk_square = 1
+decision.winner_walk_min_lambdas = 0
+# Final decision stage: wider pricing margin, no winner limit or energy gate, chroma priced.
+decision.final_margin_lambdas = 0.1
+decision.final_max_winner_lambdas = 0
+decision.final_intra_energy_ratio = 0
+h264.final_chroma = 1
+# RD luma transform size and the residual RD check.
+h264.transform_size_rd = 1
+h264.residual_rd_lambda = 0.315
+# The key-frame Intra_8x8 search, screened with the intra gates above (tune-slow
+# 2026-11-23). Its trellis is the Default's since 2026-12-01 (on, ratio 0.4, with the other key
+# settings of DEFAULT_PARAMS): stage 1 of the adoption screen, 16 clips, -0.20 (upper +0.05).
+key.h264.intra8x8_rd_candidates = 5
+
+# G2 motion / sub-pel exit shifts: H.264 medium's (DEFAULT_PARAMS, 2026-11-23)
+# pinned off here, not screened on this rung.
+analysis.window_exit_shift_bias = 0
+analysis.window_exit_shift_lambda = 0
+analysis.window_exit_shift_noise = 0
+analysis.window_exit_shift_nonbase = 0
+analysis.zero_gate_shift_bias = 0
+analysis.zero_gate_shift_lambda = 0
+analysis.zero_gate_shift_neighbour_mv = 0
+analysis.zero_gate_shift_noise = 0
+analysis.zero_gate_shift_nonbase = 0
+decision.skip_no_refine_shift_bias = 0
+decision.skip_no_refine_shift_lambda = 0
+decision.skip_no_refine_shift_noise = 0
+decision.skip_no_refine_shift_nonbase = 0
+decision.subpel_seed_shift_bias = 0
+decision.subpel_seed_shift_lambda = 0
+decision.subpel_seed_shift_noise = 0
+decision.subpel_seed_shift_nonbase = 0
+decision.subpel_seed_shift_size = 0
+decision.subpel_seed_shift_zero_mv = 0
+
+# Psychovisual quantisation as on HEVC and VVC from slow down (the CSF-weighted trellis,
+# `quant.trellis_csf`, and the spatial-activity λ map, `decision.ssim_rd_strength`; one setting
+# across codecs, perceptual-feature audit 2026-11-30). nceval.quick --unify (draw 2026-11-30,
+# 62 clips, c8i and c8g timed): -0.13, upper bound +0.05.
+quant.trellis_csf = 0.5
+decision.ssim_rd_strength = 0.5
+
+# Disposable frames' cheap settings: medium's (DEFAULT_PARAMS, 2026-12-02) pinned
+# off here (Slower's local screen did not improve: score +0.23 over 16 clips).
+nonbase.h264.inter_zero_luma_scale = 1
+
+# The predictive analysis search in its always-walk form (nc-analysis motion/predict.rs:
+# the coarse walk on every superblock, a radius-2 descent of up to 3 rings, steps scaled by
+# the reference distance), on from slow to the slowest rung by the owner's decision
+# (2026-12-04, unscreened: "turn it on for all relevant 'slower ends' with no screen";
+# revert on the next screen or history point if it loses). Whole pool 2026-12-04 at H.264
+# slow/slower, HEVC veryslow, AV1 slow/slower: dJ -0.18 to -0.25 %, bodycam -2.5 to -3.9 %,
+# worst clips +1.0 to +4.0 %; measured here: pool_ab 171 clips x 4 rates, dJ -0.25 % [-0.58, +0.08]; instruction loop (16 clips) -0.20 %
+# (docs/handoff/fast-analysis.md "Predictive search").
+analysis.predict = 1
+analysis.predict_trigger = 0
+analysis.predict_floor_per_sample = 0
+analysis.predict_radius = 2
+analysis.predict_steps = 3
+analysis.predict_distance_scale = 1
+
+# The skip test before the plan (decision.early_skip, on at medium) is off here until this
+# rung is screened (fast loop 2026-12-04, 16 clips, instructions: dJ +0.26 %, instructions -10.58 %, score +0.13 [-0.20, +0.49], worse).
+decision.early_skip = 0

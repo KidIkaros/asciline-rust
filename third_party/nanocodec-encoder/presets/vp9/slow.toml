@@ -1,0 +1,51 @@
+# VP9 slow (`--preset slow`): the Default plus the RD partition search with its
+# context gate (`nc_encoder` `rd_split.rs`, `depth_context.rs`;
+# docs/handoff/rd-split-gate.md): inter nodes decided by coding the plan's
+# alternative where the neighbours' and co-located leaf sizes suggest it.
+# The rung between medium and slower on VP9's front (docs/handoff/presets.md
+# "The ladder"). Against medium, preset-ladder 2026-11-21 (16a104a1b): whole-encode
+# fps 103.6 -> 75.2 (1.38x the time) (combined: Graviton 3/4 and Zen 5, log-equal ARM/x86, 720p CBR 600,
+# 4 quick clips); final check (34 clips, 600 f, keys every 10 s, draw 2026-11-21)
+# J -4.54 % [-5.30, -3.72], no guard.
+planner.rd_split = 1
+planner.rd_split_context = 1
+# Key frames: medium's key RD search (its 1.1 gate, one level each way) and periodic keys 2 QP
+# units finer. With the search pinned off this rung coded cheaper, worse keys than medium (key
+# ladder inverted). nceval.train against 038043e0f (draw 2026-11-22, idea key-search-on-rungs-
+# above-medium): L3 J -0.39% [-1.05, +0.27] (k 0.1, Zen 5 cycles +2.56 % charged), final check
+# (600 f) -0.24% [-0.41, -0.06], no guard. One-frame key BD-J -5.0 %.
+planner.key_rd_split = 1
+# The key-frame searches medium had (2026-11-22) stay on this rung, which
+# screened them in its own window; medium reverted them (chart-timing cost).
+planner.key_rd_margin = 1.1
+# The first key at rate.key_cap_buffer_first 0.8 (periodic keys take VP9's stillness-adaptive
+# 0.85 cap, backend DEFAULT_PARAMS):
+# nceval.train at both key shares (base 764c45048, front k), L3 byte-identical (one-key
+# streams), final check BETTER at 1/150 and 1/300 (-0.82 / -0.25 %).
+# Inherited from the engine and codec defaults since 2026-12-03: no pin.
+
+# 8x8 inter blocks where finer motion pays (`fine_floor.rs`), HEVC's and VVC's gate with their
+# values (docs/analysis/salvage-review-2026-11-29.md, L1): per superblock the floor is 8x8 where
+# the 8x8 motion-search SAD is at least 5 % under the 16x16's, less the camera's motion, else
+# 16x16. Adoption screen on families the design clips did not come from (draw 2026-11-29, 61
+# clips, both chips, k 0.091): dJ -0.87 %, dCPU +3.79 / +3.10 %, score -0.52 / -0.58, upper
+# bound -0.24. The faster rungs are not screened and keep 16x16; slower codes 8x8 ungated.
+planner.inter_min_log2 = 3
+planner.fine_floor_bias = -0.05
+planner.fine_floor_motion_gain = 1
+planner.fine_floor_camera = -1
+
+# The predictive analysis search in its always-walk form (nc-analysis motion/predict.rs:
+# the coarse walk on every superblock, a radius-2 descent of up to 3 rings, steps scaled by
+# the reference distance), on from slow to the slowest rung by the owner's decision
+# (2026-12-04, unscreened: "turn it on for all relevant 'slower ends' with no screen";
+# revert on the next screen or history point if it loses). Whole pool 2026-12-04 at H.264
+# slow/slower, HEVC veryslow, AV1 slow/slower: dJ -0.18 to -0.25 %, bodycam -2.5 to -3.9 %,
+# worst clips +1.0 to +4.0 %; unmeasured for VP9
+# (docs/handoff/fast-analysis.md "Predictive search").
+analysis.predict = 1
+analysis.predict_trigger = 0
+analysis.predict_floor_per_sample = 0
+analysis.predict_radius = 2
+analysis.predict_steps = 3
+analysis.predict_distance_scale = 1

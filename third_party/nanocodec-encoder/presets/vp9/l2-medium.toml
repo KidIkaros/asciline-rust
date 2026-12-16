@@ -1,0 +1,80 @@
+# VP9 SVC: two spatial layers in one stream, L2T1 (720p30 enhancement over a
+# 360p30 base at 2:1, the layers packed as VP9 superframes [S0, S1]; VP9 has
+# no layer ids in the bitstream, so a receiver strips S1 with the layer
+# sidecar or the superframe index). The VP9 Default's parameters plus the
+# spatial scalability defaults (docs/handoff/spatial-svc.md, sections 1.1 and
+# 7), written out so the tuner can move them. Its own optimisation target:
+# measured on the SVC chart (eval/nceval/svc_chart.py,
+# docs/results/svc-chart.md) by BD-J of operating point 0 at the total rate,
+# with the base layer as a guard (`nceval.tune_svc`).
+# `--temporal-layers 3` (or `--scalability L2T3`) gives L2T3.
+spatial.layers = 2
+spatial.base_scale = 0.5
+# The base layer's nominal share of the total rate: 0.30 for VP9 (AV1 keeps
+# 0.35). With per-layer probability contexts the base costs less, so a lower
+# cap helps the full-size output on moving content (the adaptive split already
+# floors static scenes): pool levels L3 J -0.58% [-0.92, -0.14] (n 127), base
+# guard +0.56%; 0.25 / 0.20 at L1: -1.7% / -1.7% with base +1.9% / +2.9%.
+# The gain is on moving content; static scenes lose a few percent through the
+# key unit's base (chart clips: static +5-6%, others -1 to -4%; long-horizon
+# check 720 frames: chirla static +4.7%, crowd / pan -0.8%, no guard).
+spatial.base_rate_share = 0.3
+spatial.inter_layer = 1
+spatial.enhancement_interval = 1
+# Pinned before VP9 Default's CPU cut (2026-11-14, study vp9-default-speed trial #23).
+vp9.inter_rounding_divisor = 4
+vp9.lambda_per_step_squared = 0.09
+planner.lambda_scale = 3.1625
+vp9.filter_level_scale = 1
+vp9.chroma_delta_q = -8
+# Mode 2 skips the 10-mode intra search on interior blocks of >=360p non-reset
+# inter frames while keeping directional intra on key/repair enhancement
+# pictures, refined blocks, sub-360p layers and blocks touching a frame edge
+# (11-clip [8] vs 0: L2T1 720p +21.7% -> +21.8% [+21.6% -> +21.8%], L2T1_KEY
+# 720p +2.5% -> +3.3% [+2.4% -> +2.2%], 360p +0.2% -> -0.2% [-1.6% -> -2.8%]).
+vp9.inter_intra_dc_only = 2
+# Takes VP9 Default's key still boost (rate.key_still_boost 6), key-period
+# ceiling (rate.period_ceiling 1) and unified second reference
+# (structure.unified 1; T1 only via SECOND_REFERENCE_WITH_LAYERS), plus the
+# engine's inherited cadence depth (structure.inherited_depth 1) with its
+# companion level-priced still refinement (persist.reuse_level_price 1):
+# 11-clip [8] BD-J L2T1 720p +23.0% -> +21.7% [+23.8% -> +21.6%], 360p +1.3%
+# -> -0.2%; L2T1_KEY 720p +3.9% -> +2.5% [+4.1% -> +2.4%], 360p +1.0% -> +0.2%.
+persist.reuse_level_price = 1
+# Pinned before the Default's coarser fixed-QP key under camera motion (2026-11-19,
+# docs/handoff/rd-depth.md): not screened for this preset.
+rate.fixed_qp_moving_key = 0
+# Not screened with the Default's coded-cost key intra modes (2026-11-19).
+vp9.intra_rd_candidates = 1
+# The key-period ledger's saving for the next period's key was dropped from the
+# engine (2026-11-20, docs/handoff/rate-control.md): not screened for this preset.
+rate.period_key_saving = 1
+
+# Not screened with the Default's exact ranking and winner walk (2026-11-20).
+vp9.exact_ranking = 0
+# The bilinear ranking's skip shortcut (`decision.skip_no_refine_lambdas`)
+# became live when VP9 gained its skip vector (NEARESTMV, 2026-11-20);
+# pinned off, as before, until screened on this rung.
+decision.skip_no_refine_lambdas = 0
+# The reuse term's key offsets unless the buffer bounds the key became the
+# engine default (2026-11-21, docs/handoff/rate-control.md "Reuse offsets on
+# keys"): not screened for SVC; AV1 L3 Medium's starved-key recovery
+# (static_recovery) fell 0.2 dB outside its bound with it.
+persist.reuse_keys = 1
+
+# The Default's zero-trial split selector (planner.split_selector) stays off
+# here (docs/handoff/planner-selector.md).
+planner.split_selector = 0
+# Medium's key RD search (2026-11-21) was screened on medium only.
+planner.key_rd_split = 0
+
+# The zero-vector gates' superblock average (analysis.zero_gate_cell, engine
+# default 0 since the 2026-11-22 bundle): not screened on this rung.
+analysis.zero_gate_cell = 64
+# Pinned before medium's fixed-QP cadence (period 8, base boost 4, no
+# start-up cadence; 2026-11-22): screened on medium, slow and slower only.
+rate.cadence_period = 4
+rate.cadence_startup_period = 8
+# The per-quadrant motion search (VP9 medium to slower, 2026-12-02) stays off
+# until this preset is screened (docs/handoff/hierarchical-p.md "Quadrant search").
+analysis.quadrant_min_sad_per_pixel = 0

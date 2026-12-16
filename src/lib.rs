@@ -35,6 +35,8 @@ pub use mapper::{Mapper, Palette};
 pub use profile::{ProfileDecoder, ProfileEncoder};
 #[cfg(feature = "nanocodec-decoder")]
 pub(crate) mod video_nanocodec;
+#[cfg(feature = "nanocodec-decoder")]
+pub mod wire_nanocodec;
 pub use video::{probe_video, DecoderBackend, FrameReader, VideoInfo};
 
 /// The default ASCII ramp (93 levels), identical to the original project.

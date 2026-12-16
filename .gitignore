@@ -21,3 +21,4 @@ fuzz/target
 # Python bytecode
 __pycache__/
 *.pyc
+*.wire.h264

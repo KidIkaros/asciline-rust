@@ -29,7 +29,7 @@ render = ["dep:clap", "dep:font8x8", "dep:tokio", "dep:tokio-tungstenite", "dep:
 # In-process nanocodec video decoding (`--decoder nanocodec`): MP4-H.264 and
 # IVF-H.264/AV1/VP9, no ffmpeg child for the decode path. Decoder-only
 # nanocodec crates; the default build is unchanged.
-nanocodec-decoder = ["dep:nc_h264", "dep:nc_av1", "dep:nc_vp9", "dep:nc_common", "dep:mp4"]
+nanocodec-decoder = ["dep:nc_h264", "dep:nc_av1", "dep:nc_vp9", "dep:nc_common", "dep:nc_encoder", "dep:mp4", "dep:font8x8"]
 
 [[bin]]
 name = "asciline-server"
@@ -97,6 +97,7 @@ ctrlc = { version = "3", optional = true }
 # nanocodec-* are the published decoder-only crates (lib names nc_*); no
 # encoder code is pulled in.
 nc_common = { package = "nanocodec-common", version = "0.13", optional = true }
+nc_encoder = { package = "nanocodec-encoder", version = "0.13", optional = true }
 nc_h264 = { package = "nanocodec-h264", version = "0.13", optional = true }
 nc_av1 = { package = "nanocodec-av1", version = "0.13", optional = true }
 nc_vp9 = { package = "nanocodec-vp9", version = "0.13", optional = true }

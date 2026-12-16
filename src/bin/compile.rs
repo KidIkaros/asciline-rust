@@ -47,6 +47,14 @@ struct Args {
     #[arg(long, default_value = "ffmpeg")]
     decoder: String,
 
+    /// Wire profile: `h264` = rasterize the grid and H.264-encode it to an
+    /// Annex-B stream (experimental; requires the nanocodec-decoder feature).
+    #[arg(long, default_value = "none")]
+    wire: String,
+    /// Wire H.264 starting QP, fixed-QP mode (CBR upstream issue #2).
+    #[arg(long, default_value_t = 30)]
+    wire_qp: u8,
+
     /// Grid columns (default 300).
     #[arg(long, default_value_t = 300)]
     cols: u32,
@@ -285,6 +293,70 @@ fn main() -> Result<()> {
     let level = if args.hard { 9 } else { DEFAULT_LEVEL };
     let cell_bytes = if pixel { 3 } else { 4 };
     let mut enc = CodecEncoder::new(cell_bytes, level, args.tolerance);
+
+    // ── wire profile: rasterize the grid and H.264-encode it (Annex-B) ──
+    //    Experimental alternative wire for rich-motion content; the default
+    //    cell-codec wire above is untouched.
+    if args.wire == "h264" {
+        #[cfg(feature = "nanocodec-decoder")]
+        {
+            let mut wire = asciline::wire_nanocodec::WireEncoder::new(
+                cols as usize,
+                rows as usize,
+                pixel,
+                args.wire_qp,
+                effective_fps.round().max(1.0) as u32,
+                300,
+            )
+            .context("--wire h264 init failed")?;
+            let wire_path = out_dir.join(format!("{base}.wire.h264"));
+            let mut out = BufWriter::new(File::create(&wire_path)?);
+            let params = SourceParams {
+                src: args.video.clone(),
+                is_webcam: false,
+                cols,
+                rows,
+                target_fps: Some(effective_fps),
+                seek_secs: 0.0,
+                mirror: false,
+                backend: DecoderBackend::parse(&args.decoder)?,
+            };
+            let pid = std::sync::atomic::AtomicU32::new(0);
+            let mut reader = FrameReader::new(&params, &pid)?;
+            let cell_bytes = if pixel { 3 } else { 4 };
+            let mut fb = vec![0u8; (cols * rows * cell_bytes) as usize];
+            let (mut total, mut frames) = (0u64, 0u64);
+            loop {
+                let rgb = match reader.read_frame()? {
+                    Some(f) => f,
+                    None => break,
+                };
+                if pixel {
+                    mapper.map_pixel(&rgb, cols as usize, rows as usize, &mut fb);
+                } else {
+                    mapper.map_ascii(&rgb, cols as usize, rows as usize, &mut fb);
+                }
+                let au = wire.encode(&fb)?;
+                total += au.len() as u64;
+                frames += 1;
+                out.write_all(&au)?;
+            }
+            out.flush()?;
+            let secs = frames as f64 / effective_fps.max(0.1);
+            println!(
+                "[Wire] h264 Annex-B: {frames} frames, {total} B ({:.0} B/frame, {:.0} kbps @ {:.0} fps) -> {:?}",
+                total as f64 / frames.max(1) as f64,
+                total as f64 * 8.0 / secs / 1000.0,
+                effective_fps,
+                wire_path
+            );
+            return Ok(());
+        }
+        #[cfg(not(feature = "nanocodec-decoder"))]
+        {
+            bail!("--wire h264 requires building with --features nanocodec-decoder");
+        }
+    }
 
     // Adaptive pixel quality report: only when the lossless path is actually
     // lossy (colour quantization or temporal drift tolerance). Measured against

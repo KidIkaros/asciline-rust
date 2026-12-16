@@ -70,13 +70,18 @@ impl GridRaster {
         let mut i420 = vec![0u8; y_len + y_len / 2];
 
         let luma = |r: u8, g: u8, b: u8| -> u8 {
-            ((77 * u32::from(r) + 150 * u32::from(g) + 29 * u32::from(b)) >> 8) as u8
+            // Limited range (studio swing): the H.264 stream's VUI declares
+            // limited, so WebCodecs' YUV->RGB conversion expects 16-235.
+            // Writing full-range samples here made every stream render dark.
+            let y_full = (77 * u32::from(r) + 150 * u32::from(g) + 29 * u32::from(b)) >> 8;
+            (16 + (219 * y_full + 127) / 255) as u8
         };
         let chroma = |r: u8, g: u8, b: u8| -> (u8, u8) {
             let (r, g, b) = (i32::from(r), i32::from(g), i32::from(b));
-            let u = ((-43 * r - 85 * g + 128 * b) >> 8) + 128;
-            let v = ((128 * r - 107 * g - 21 * b) >> 8) + 128;
-            (u.clamp(0, 255) as u8, v.clamp(0, 255) as u8)
+            let u_full = ((-43 * r - 85 * g + 128 * b) >> 8) + 128;
+            let v_full = ((128 * r - 107 * g - 21 * b) >> 8) + 128;
+            let lim = |c: i32| (128 + (224 * (c - 128) + 127) / 255).clamp(0, 255) as u8;
+            (lim(u_full), lim(v_full))
         };
 
         let (y_plane, chroma_planes) = i420.split_at_mut(y_len);

@@ -27,7 +27,7 @@ pub(super) async fn root(State(state): State<Arc<AppState>>) -> Result<Html<Stri
     Ok(Html(html))
 }
 
-pub(super) const STATIC_WHITELIST: &[&str] = &["app.js", "style.css", "codec.js"];
+pub(super) const STATIC_WHITELIST: &[&str] = &["app.js", "style.css", "codec.js", "wiretest.html"];
 
 pub(super) async fn static_file(
     State(state): State<Arc<AppState>>,
@@ -39,6 +39,7 @@ pub(super) async fn static_file(
     let mime = match filename.as_str() {
         "app.js" | "codec.js" => "text/javascript",
         "style.css" => "text/css",
+        "wiretest.html" => "text/html",
         _ => "application/octet-stream",
     };
     match tokio::fs::read(state.web_dir.join(&filename)).await {

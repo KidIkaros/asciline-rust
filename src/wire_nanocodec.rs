@@ -130,7 +130,25 @@ impl GridRaster {
 pub struct WireEncoder {
     raster: GridRaster,
     enc: Encoder<H264Backend>,
+    qp: u8,
+    fps: u32,
+    intra_period: u32,
 }
+
+/// One coded access unit plus the keyframe flag transports need for
+/// WebCodecs chunk typing.
+pub struct EncodedAu {
+    pub data: Vec<u8>,
+    pub key: bool,
+}
+
+// SAFETY: WireEncoder wraps nanocodec's Encoder, whose internal
+// `dyn RateControl` is not `Send` — the engine holds no thread-locals or
+// shared state, only the marker is missing. In asciline the encoder is
+// touched exclusively under the pipeline's `Arc<Mutex<EncoderState>>` (or
+// inside a single reader thread), so access is serialized and `Send` here
+// introduces no cross-thread sharing.
+unsafe impl Send for WireEncoder {}
 
 impl WireEncoder {
     pub fn new(
@@ -142,10 +160,21 @@ impl WireEncoder {
         intra_period: u32,
     ) -> Result<WireEncoder> {
         let raster = GridRaster::new(cols, rows, pixel_mode);
+        let enc = Self::build_encoder(raster.width(), raster.height(), quantizer, fps, intra_period)?;
+        Ok(WireEncoder { raster, enc, qp: quantizer, fps, intra_period })
+    }
+
+    fn build_encoder(
+        width: usize,
+        height: usize,
+        quantizer: u8,
+        fps: u32,
+        intra_period: u32,
+    ) -> Result<Encoder<H264Backend>> {
         let config = EncoderConfig {
             codec: Codec::H264,
-            width: raster.width(),
-            height: raster.height(),
+            width,
+            height,
             frame_rate: FrameRate { num: fps as u32, den: 1 },
             quantizer: quantizer as _,
             intra_period: intra_period as _,
@@ -155,8 +184,20 @@ impl WireEncoder {
             signal: StreamSignal::default(),
             params: ParamOverrides::default(),
         };
-        let enc = Encoder::<H264Backend>::new(config).context("nanocodec encoder init failed")?;
-        Ok(WireEncoder { raster, enc })
+        Encoder::<H264Backend>::new(config).context("nanocodec encoder init failed")
+    }
+
+    /// Rebuild the encoder for a fresh stream state (filter/palette changes):
+    /// the next encode starts with a keyframe.
+    pub fn rebuild(&mut self) -> Result<()> {
+        self.enc = Self::build_encoder(
+            self.raster.width(),
+            self.raster.height(),
+            self.qp,
+            self.fps,
+            self.intra_period,
+        )?;
+        Ok(())
     }
 
     pub fn width(&self) -> usize {
@@ -169,13 +210,16 @@ impl WireEncoder {
 
     /// Encode one cell framebuffer; returns Annex-B AU bytes (empty when the
     /// encoder holds the frame — never the case for fixed-QP).
-    pub fn encode(&mut self, fb: &[u8]) -> Result<Vec<u8>> {
+    pub fn encode(&mut self, fb: &[u8]) -> Result<EncodedAu> {
         let i420 = self.raster.rasterize_i420(fb)?;
         let ef = self
             .enc
             .encode_raw(&RawFrame::packed_i420(&i420, self.raster.width(), self.raster.height())?)
             .context("nanocodec encode failed")?;
-        Ok(ef.data)
+        Ok(EncodedAu {
+            key: ef.metadata.frame_type == nc_encoder::FrameType::Key,
+            data: ef.data,
+        })
     }
 }
 
@@ -206,9 +250,9 @@ mod tests {
                 }
             }
             let au = enc.encode(&fb).expect("encode");
-            total += au.len();
-            if !au.is_empty() {
-                decoder.decode(&au).expect("decoder accepts our stream");
+            total += au.data.len();
+            if !au.data.is_empty() {
+                decoder.decode(&au.data).expect("decoder accepts our stream");
                 shown += 1;
             }
         }

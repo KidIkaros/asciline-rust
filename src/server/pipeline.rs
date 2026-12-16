@@ -183,6 +183,9 @@ pub(super) struct EncoderState {
     pub(super) adaptive: bool,
     pub(super) cols: usize,
     pub(super) rows: usize,
+    /// Wire profile encoder for this stream (`--wire h264` + client opt-in).
+    #[cfg(feature = "nanocodec-decoder")]
+    wire: Option<crate::wire_nanocodec::WireEncoder>,
 }
 
 impl EncoderState {
@@ -207,6 +210,29 @@ impl EncoderState {
             adaptive: cfg.adaptive,
             cols: cfg.cols as usize,
             rows: cfg.rows as usize,
+            #[cfg(feature = "nanocodec-decoder")]
+            wire: if cfg.wire {
+                // Fixed QP: nanocodec's CBR overshoots ~10x on grid-like
+                // content (upstream nanocodec#2).
+                const WIRE_QP: u8 = 30;
+                let fps = cfg.target_fps.unwrap_or(30.0).round().max(1.0) as u32;
+                match crate::wire_nanocodec::WireEncoder::new(
+                    cfg.cols as usize,
+                    cfg.rows as usize,
+                    cfg.pixel,
+                    WIRE_QP,
+                    fps,
+                    300,
+                ) {
+                    Ok(w) => Some(w),
+                    Err(e) => {
+                        tracing::warn!("wire encoder init failed, falling back to cell wire: {e:#}");
+                        None
+                    }
+                }
+            } else {
+                None
+            },
         }
     }
 
@@ -217,6 +243,38 @@ impl EncoderState {
     /// Decode + filter + map + encode one frame. Pure CPU work (runs off the async path).
     pub(super) fn produce(&mut self, rgb: Vec<u8>, index: u32) -> EncodedMsg {
         let (cols, rows) = (self.cols, self.rows);
+        // Wire profile: rasterize the mapped grid and H.264-encode it. Binary
+        // layout: [index BE u32][flags u8][Annex-B AU]; flags bit0 = keyframe.
+        #[cfg(feature = "nanocodec-decoder")]
+        if let Some(wire) = self.wire.as_mut() {
+            let cell_bytes = if self.pixel { 3 } else { 4 };
+            let mut fb = vec![0u8; cols * rows * cell_bytes];
+            if self.pixel {
+                self.mapper.map_pixel(&rgb, cols, rows, &mut fb);
+            } else {
+                self.mapper.map_ascii(&rgb, cols, rows, &mut fb);
+            }
+            let au = match wire.encode(&fb) {
+                Ok(au) => au,
+                Err(e) => {
+                    tracing::warn!("wire encode failed at frame {index}: {e:#}");
+                    return EncodedMsg::Frame {
+                        index,
+                        kind: SendKind::Bytes(Vec::new()),
+                        raw_size: 0,
+                    };
+                }
+            };
+            let mut msg = Vec::with_capacity(5 + au.data.len());
+            msg.extend_from_slice(&index.to_be_bytes());
+            msg.push(if au.key { 1 } else { 0 });
+            msg.extend_from_slice(&au.data);
+            return EncodedMsg::Frame {
+                index,
+                kind: SendKind::Bytes(msg),
+                raw_size: 5 + au.data.len(),
+            };
+        }
         if self.pixel {
             // Live pixel mode ships raw BGR (like the original): no adaptive codec.
             let mut fb = vec![0u8; cols * rows * 3];
@@ -305,6 +363,16 @@ impl EncoderState {
         if keyframe {
             self.enc.reset();
         }
+        // Wire profile: filter/palette changes reshape the raster; rebuild the
+        // encoder so the next frame is a fresh keyframe.
+        #[cfg(feature = "nanocodec-decoder")]
+        if keyframe {
+            if let Some(w) = self.wire.as_mut() {
+                if let Err(e) = w.rebuild() {
+                    tracing::warn!("wire encoder rebuild failed: {e:#}");
+                }
+            }
+        }
         keyframe
     }
 }
@@ -324,6 +392,10 @@ pub(super) struct PipelineConfig {
     pub(super) tolerance: u32,
     /// Decode backend for this stream's frame source (`--decoder`).
     pub(super) backend: DecoderBackend,
+    /// Wire profile active for this stream (`--wire h264` + client opt-in).
+    /// Read only by the nanocodec encoder path (feature-gated).
+    #[cfg_attr(not(feature = "nanocodec-decoder"), allow(dead_code))]
+    pub(super) wire: bool,
 }
 
 /// Decode thread + encoder state, owned by the async stream task.

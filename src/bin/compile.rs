@@ -337,9 +337,9 @@ fn main() -> Result<()> {
                     mapper.map_ascii(&rgb, cols as usize, rows as usize, &mut fb);
                 }
                 let au = wire.encode(&fb)?;
-                total += au.len() as u64;
+                total += au.data.len() as u64;
                 frames += 1;
-                out.write_all(&au)?;
+                out.write_all(&au.data)?;
             }
             out.flush()?;
             let secs = frames as f64 / effective_fps.max(0.1);

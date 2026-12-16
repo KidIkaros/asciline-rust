@@ -58,6 +58,8 @@ pub struct AppState {
     pub fps_override: Option<f64>,
     /// Decode backend for pipeline frame sources (`--decoder`).
     pub backend: crate::video::DecoderBackend,
+    /// Server-side wire profile capability (`--wire h264`).
+    pub wire: bool,
     pub web_dir: PathBuf,
     pub scrub_cache: Arc<tokio::sync::Mutex<std::collections::HashMap<String, ScrubSprite>>>,
     /// Bounds concurrent WebSocket streams: each one runs an ffmpeg child, a
@@ -150,13 +152,15 @@ async fn ws_handler(
         .get("codec")
         .map(|s| s == "adaptive")
         .unwrap_or(false);
-    ws.on_upgrade(move |socket| run_stream(socket, state, adaptive, permit))
+    let wire = params.get("wire").map(|s| s == "h264").unwrap_or(false) && state.wire;
+    ws.on_upgrade(move |socket| run_stream(socket, state, adaptive, wire, permit))
 }
 
 async fn run_stream(
     socket: WebSocket,
     state: Arc<AppState>,
     adaptive: bool,
+    wire: bool,
     _permit: tokio::sync::OwnedSemaphorePermit,
 ) {
     let (mut sink, mut stream) = socket.split();
@@ -296,10 +300,25 @@ async fn run_stream(
         if sink.send(Message::Text(init.into())).await.is_err() {
             break;
         }
+        // Wire profile handshake: dimensions the client's canvas must take
+        // (8x16 px cells) plus the WebCodecs codec string. Sent only when the
+        // server runs --wire h264 AND the client opted in via ?wire=h264.
+        if wire {
+            let wire_init = format!(
+                "WIRE:{{\"codec\":\"avc1.640028\",\"width\":{},\"height\":{},\"fps\":{}}}",
+                cols * 8,
+                rows * 16,
+                target_fps.round().max(1.0)
+            );
+            if sink.send(Message::Text(wire_init.into())).await.is_err() {
+                break;
+            }
+        }
 
         // ── spawn the decode/encode pipeline ──
         let cfg = PipelineConfig {
             backend: state.backend,
+            wire,
             src: entry.video.clone(),
             is_webcam: entry.is_webcam,
             mirror: entry.mirror,
@@ -349,6 +368,7 @@ async fn run_stream(
                         pipeline.shutdown();
                         let cfg = PipelineConfig {
                             backend: state.backend,
+                            wire,
                             src: entry.video.clone(),
                             is_webcam: entry.is_webcam,
                             mirror: entry.mirror,
@@ -392,6 +412,7 @@ async fn run_stream(
                         pipeline.shutdown();
                         let cfg = PipelineConfig {
                             backend: state.backend,
+                            wire,
                             src: entry.video.clone(),
                             is_webcam: entry.is_webcam,
                             mirror: entry.mirror,
@@ -644,6 +665,7 @@ mod tests {
             thumbnails: false,
             fps_override: None,
             backend: crate::video::DecoderBackend::Ffmpeg,
+            wire: false,
             web_dir: PathBuf::from("web"),
             scrub_cache: Arc::new(tokio::sync::Mutex::new(HashMap::new())),
             client_permits: Arc::new(tokio::sync::Semaphore::new(1)),

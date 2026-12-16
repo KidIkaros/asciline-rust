@@ -1,0 +1,57 @@
+<!doctype html>
+<!-- Wire-profile verification harness (headless-friendly): connects with
+     ?wire=h264, decodes via WebCodecs, reports results into the DOM so
+     `chrome --headless=new --dump-dom` can assert them. -->
+<meta charset="utf-8">
+<title>wire test</title>
+<pre id="out">running</pre>
+<canvas id="c" width="64" height="36"></canvas>
+<script>
+const out = document.getElementById('out');
+const lines = [];
+const log = (m) => { lines.push(m); out.textContent = lines.join('\n'); };
+(async () => {
+  log('VideoDecoder: ' + (typeof VideoDecoder));
+  if (typeof VideoDecoder === 'undefined') { document.title = 'DONE nowebcodecs'; return; }
+  const ws = new WebSocket(`ws://${location.host}/ws?codec=adaptive&wire=h264`);
+  ws.binaryType = 'arraybuffer';
+  let cfg = null, decoder = null, frames = 0, keys = 0, errors = 0;
+  ws.onmessage = (e) => {
+    if (typeof e.data === 'string') {
+      if (e.data.startsWith('WIRE:')) {
+        cfg = JSON.parse(e.data.substring(5));
+        log('WIRE ' + JSON.stringify(cfg));
+        decoder = new VideoDecoder({
+          output: (f) => {
+            frames++;
+            const c = document.getElementById('c');
+            c.getContext('2d').drawImage(f, 0, 0, c.width, c.height);
+            f.close();
+          },
+          error: (er) => { errors++; log('decode error: ' + er.message); }
+        });
+        decoder.configure({ codec: cfg.codec, optimizeForLatency: true });
+        return;
+      }
+      if (e.data.startsWith('INIT:')) { log('INIT ' + e.data.substring(0, 80)); return; }
+      return;
+    }
+    if (decoder) {
+      const buf = new Uint8Array(e.data);
+      if (buf.length > 5) {
+        const idx = new DataView(e.data).getUint32(0);
+        const flags = buf[4];
+        if (flags & 1) keys++;
+        decoder.decode(new EncodedVideoChunk({
+          type: (flags & 1) ? 'key' : 'delta',
+          timestamp: Math.round(idx * 1e6 / cfg.fps),
+          data: buf.subarray(5)
+        }));
+      }
+    }
+  };
+  await new Promise(r => setTimeout(r, 8000));
+  log(`RESULT frames=${frames} keys=${keys} errors=${errors} state=${decoder ? decoder.state : 'n/a'}`);
+  document.title = 'DONE ' + frames;
+})();
+</script>

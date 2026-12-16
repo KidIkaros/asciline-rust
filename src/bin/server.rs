@@ -52,6 +52,11 @@ struct Args {
     /// (MP4-H.264 / IVF; requires the nanocodec-decoder cargo feature).
     #[arg(long, default_value = "ffmpeg")]
     decoder: String,
+
+    /// Wire profile: `h264` = H.264-encode the rasterized grid; WebCodecs
+    /// clients opt in via ?wire=h264 (requires nanocodec-decoder feature).
+    #[arg(long, default_value = "none")]
+    wire: String,
     #[arg(long)]
     no_mirror: bool,
 
@@ -282,6 +287,12 @@ fn main() -> Result<()> {
     };
 
     let backend = asciline::video::DecoderBackend::parse(&args.decoder)?;
+    let wire = match args.wire.as_str() {
+        "none" => false,
+        "h264" if cfg!(feature = "nanocodec-decoder") => true,
+        "h264" => anyhow::bail!("--wire h264 requires building with --features nanocodec-decoder"),
+        other => anyhow::bail!("unknown --wire {other:?} (none | h264)"),
+    };
 
     let state = AppState {
         queue,
@@ -292,6 +303,7 @@ fn main() -> Result<()> {
         thumbnails: !args.no_thumbnails,
         fps_override: args.fps,
         backend,
+        wire,
         web_dir,
         scrub_cache: Arc::new(Mutex::new(std::collections::HashMap::new())),
         client_permits: Arc::new(tokio::sync::Semaphore::new(args.max_clients.max(1))),

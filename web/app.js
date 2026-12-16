@@ -44,6 +44,8 @@ let bufferReportTimer = null; // periodic backlog report to the server (backpres
 const frameBuffer = [];
 const BUFFER_SIZE = 4;
 let codecDecoder = null; // Adaptive codec decoder (codec.js)
+let wireDecoder = null;  // Wire profile (WebCodecs VideoDecoder, ?wire=h264)
+let wireCfg = null;      // WIRE: {codec,width,height,fps} from the server
 let targetFps = 24;
 let frameInterval = 1000 / targetFps;
 let renderMode = 1;
@@ -220,11 +222,35 @@ function connectWebSocket() {
     // Don't preload here — causes race conditions with vol=0 (204 response).
 
     const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
-    ws = new WebSocket(`${protocol}//${location.host}/ws?codec=adaptive`);
+    const wireQuery = (typeof VideoDecoder !== 'undefined') ? '&wire=h264' : '';
+    ws = new WebSocket(`${protocol}//${location.host}/ws?codec=adaptive${wireQuery}`);
     ws.binaryType = 'arraybuffer';
 
     ws.onmessage = (event) => {
         if (typeof event.data === 'string') {
+            if (event.data.startsWith('WIRE:')) {
+                // Wire profile: raster dims (8x16 px per cell) + codec string.
+                try {
+                    wireCfg = JSON.parse(event.data.substring(5));
+                } catch (e) {
+                    console.error('bad WIRE message', e);
+                    return;
+                }
+                canvas.width = wireCfg.width;
+                canvas.height = wireCfg.height;
+                canvas.style.display = 'block';
+                if (wireDecoder) { try { wireDecoder.close(); } catch (e2) { /* already closed */ } }
+                wireDecoder = new VideoDecoder({
+                    output: (frame) => {
+                        ctx.drawImage(frame, 0, 0);
+                        frame.close();
+                    },
+                    error: (e) => console.error('wire decode:', e)
+                });
+                wireDecoder.configure({ codec: wireCfg.codec, optimizeForLatency: true });
+                triggerPlaybackStart(streamEpoch);
+                return;
+            }
             if (event.data.startsWith('Error:')) {
                 statusEl.textContent = event.data;
                 statusEl.style.color = '#ff0000';
@@ -233,6 +259,9 @@ function connectWebSocket() {
                 return;
             }
             if (event.data.startsWith('INIT:')) {
+                // New stream incarnation: drop any wire decoder from the
+                // previous one — the next WIRE: message re-creates it.
+                if (wireDecoder) { try { wireDecoder.close(); } catch (e) { /* closed */ } wireDecoder = null; }
                 const p = event.data.split(':');
                 targetFps = parseFloat(p[1]);
                 frameInterval = 1000 / targetFps;
@@ -339,6 +368,22 @@ function connectWebSocket() {
             frameBuffer.push({ data: frameData, time: frameTime });
             triggerPlaybackStart(streamEpoch);
         } else {
+            // Wire profile: [index BE u32][flags u8][Annex-B AU]; flags bit0 = key.
+            // Feeds VideoDecoder directly (server paces at target fps) — the
+            // frameBuffer A/V pacing below is for the cell-codec paths.
+            if (wireDecoder && wireDecoder.state === 'configured') {
+                const buf = new Uint8Array(event.data);
+                if (buf.length > 5) {
+                    const index = new DataView(event.data).getUint32(0);
+                    const flags = buf[4];
+                    wireDecoder.decode(new EncodedVideoChunk({
+                        type: (flags & 1) ? 'key' : 'delta',
+                        timestamp: Math.round(index * 1e6 / (wireCfg ? wireCfg.fps : targetFps)),
+                        data: buf.subarray(5)
+                    }));
+                }
+                return;
+            }
             // Binary Frames — decoded via adaptive codec (raw/zlib/delta)
             if (codecDecoder) {
                 framesInFlight++;
@@ -400,6 +445,7 @@ function connectWebSocket() {
 function renderFrame(now) {
     if (state !== 'PLAYING' || !readyToRender) return;
     requestAnimationFrame(renderFrame);
+    if (wireDecoder) return; // wire frames draw from the VideoDecoder output
 
     const masterClock = getMasterClock();
 

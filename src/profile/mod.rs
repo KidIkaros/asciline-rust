@@ -728,3 +728,5 @@ mod tests {
 
 #[cfg(test)]
 mod parity_dump;
+#[cfg(test)]
+mod parity_dump_p2;

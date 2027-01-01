@@ -725,3 +725,6 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod parity_dump;
